@@ -12,7 +12,7 @@ import { createInvoice } from "@/modules/invoices/service";
 import { moneySchema } from "@/modules/payments/schema";
 import { recordPayment, recordRefund } from "@/modules/payments/service";
 import { balancesFor } from "@/modules/payments/queries";
-import { createOrder, type Actor } from "./service";
+import { createOrder, voidIssueLine, type Actor } from "./service";
 import { listOrders } from "./queries";
 
 const today = businessToday();
@@ -99,6 +99,14 @@ describe("listOrders: items, days out, amount, balance and stage", () => {
       const r = rows.find((x) => x.id === bal.id)!;
       expect([r.amount, r.balance]).toEqual([bal.due, bal.balance]);
     }
+  });
+
+  it("an open order whose only line was voided is empty, not out or ready to bill", async () => {
+    const o = await order(2, 5);
+    const line = await db.issueLine.findFirstOrThrow({ where: { orderId: o.id } });
+    await voidIssueLine(admin, { lineId: line.id, reason: "entered by mistake" });
+    const r = await row(o.id);
+    expect([r.status, r.totalItems, r.piecesOut, r.daysOut, r.stage]).toEqual(["OPEN", 0, 0, null, "empty"]);
   });
 
   it("the threshold comes from Settings; cancelled orders have no money", async () => {

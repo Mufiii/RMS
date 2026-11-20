@@ -21,6 +21,7 @@ export function OrderStatusBadge({ status, label, className }: { status: string;
 }
 
 const STAGE_STYLE: Record<string, string> = {
+  empty: "bg-muted text-muted-foreground",
   out: "bg-sky-500/10 text-sky-700 dark:text-sky-400",
   partReturned: "bg-violet-500/10 text-violet-700 dark:text-violet-400",
   readyToBill: "bg-amber-500/15 text-amber-800 dark:text-amber-300",

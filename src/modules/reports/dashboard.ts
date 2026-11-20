@@ -205,7 +205,8 @@ export async function dashboard(today: string) {
       where: { status: "ACTIVE", order: { status: "OPEN" } },
       _sum: { quantity: true, qtyReturned: true },
     }),
-    db.rentalOrder.count({ where: { status: "OPEN" } }),
+    // Active rentals: open orders with something on them (an order whose lines were all voided is empty, not a rental).
+    db.rentalOrder.count({ where: { status: "OPEN", lines: { some: { status: "ACTIVE" } } } }),
     overdueOrderCount(today, threshold),
     longRentals(today, threshold),
     paymentsOn(today),

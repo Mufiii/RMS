@@ -6,7 +6,7 @@ import { createCustomer } from "@/modules/customers/service";
 import { customerSchema } from "@/modules/customers/schema";
 import { newProductSchema } from "@/modules/inventory/schema";
 import { createCategory, createProduct } from "@/modules/products/service";
-import { createOrder, type Actor } from "@/modules/orders/service";
+import { cancelOrder, createOrder, voidIssueLine, type Actor } from "@/modules/orders/service";
 import { returnEntrySchema } from "@/modules/returns/schema";
 import { recordReturn } from "@/modules/returns/service";
 import { createInvoice } from "@/modules/invoices/service";
@@ -24,6 +24,14 @@ let gen: { id: number };
 
 const order = (customerId: number, daysAgo: number, lines: Parameters<typeof createOrder>[1]["lines"]) =>
   createOrder(admin, { customerId, siteAddress: null, notes: null, date: addDays(today, -daysAgo), lines });
+/** An order entered by mistake: its line voided, then the order cancelled. */
+async function cancelledOrder(customerId: number, daysAgo: number) {
+  const o = await order(customerId, daysAgo, [{ productId: props.id, quantity: 1 }]);
+  const line = await db.issueLine.findFirstOrThrow({ where: { orderId: o.id } });
+  await voidIssueLine(admin, { lineId: line.id, reason: "entered by mistake" });
+  await cancelOrder(admin, { orderId: o.id, reason: "entered by mistake" });
+  return o;
+}
 const pay = (orderId: number, amount: string, mode = "CASH") => recordPayment(admin, moneySchema.parse({ orderId, amount, mode, reference: mode === "CHEQUE" ? "1" : undefined }));
 
 beforeEach(async () => {
@@ -91,6 +99,16 @@ describe("dashboard", () => {
     expect([d.threshold, d.longRentals.length]).toEqual([40, 0]);
     expect(d.stock).toMatchObject({ onRent: 3, tooLong: 0 });
     expect(d.recentRentals[1].state).toBe("out");
+  });
+
+  it("active rentals count only open orders with something on them", async () => {
+    await order(ravi, 2, [{ productId: props.id, quantity: 2 }]);
+    const empty = await order(anu, 1, [{ productId: props.id, quantity: 1 }]);
+    const line = await db.issueLine.findFirstOrThrow({ where: { orderId: empty.id } });
+    await voidIssueLine(admin, { lineId: line.id, reason: "entered by mistake" }); // still OPEN, but nothing on it
+    await cancelledOrder(anu, 0);
+    const d = await dashboard(today);
+    expect([d.openOrders, d.piecesOut]).toEqual([1, 2]);
   });
 
   it("collected per month: last 6 months, refunds off, voided and older money left out", async () => {
@@ -185,6 +203,16 @@ describe("reports", () => {
       ["Anu", 1, 1, 2, 0, 1600, 0],
       ["Ravi", 1, 0, 0, 0, 0, 10000],
     ]);
+  });
+
+  it("customers: cancelled orders are left out of the counts, the last order date and the list", async () => {
+    await order(ravi, 9, [{ productId: props.id, quantity: 1 }]);
+    await cancelledOrder(ravi, 0); // later than his real order, but cancelled
+    const meera = (await createCustomer(admin, customerSchema.parse({ name: "Meera", phone: "9847055555" }))).id;
+    await cancelledOrder(meera, 1); // her only order: not on the report at all
+    const r = await runReport("customers", range, today);
+    expect(r.rows.map((x) => [x.name, x.orders, x.openOrders, x.lastOrder])).toEqual([["Ravi", 1, 1, addDays(today, -9)]]);
+    expect(r.totals).toMatchObject({ orders: 1, openOrders: 1 });
   });
 
   it("rentals: orders opened in the range only", async () => {

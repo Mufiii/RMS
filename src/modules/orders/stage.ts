@@ -5,7 +5,7 @@
  *
  * PURE: no database, no clock.
  */
-export type OrderStage = "out" | "partReturned" | "readyToBill" | "unpaid" | "paid" | "refundDue" | "cancelled";
+export type OrderStage = "empty" | "out" | "partReturned" | "readyToBill" | "unpaid" | "paid" | "refundDue" | "cancelled";
 
 export function orderStage(o: {
   status: "OPEN" | "CLOSED" | "CANCELLED";
@@ -17,8 +17,10 @@ export function orderStage(o: {
 }): OrderStage {
   if (o.status === "CANCELLED") return "cancelled";
   if (o.status === "CLOSED") return o.balance > 0 ? "unpaid" : o.balance < 0 ? "refundDue" : "paid";
+  // Open with nothing on it (every line voided): not a live rental and nothing to bill.
+  if (o.total === 0) return "empty";
   // Open: an invoice needs every piece back, so "ready" means nothing is out.
-  if (o.total > 0 && o.out === 0) return "readyToBill";
+  if (o.out === 0) return "readyToBill";
   if (o.out > 0 && o.out < o.total) return "partReturned";
   return "out";
 }

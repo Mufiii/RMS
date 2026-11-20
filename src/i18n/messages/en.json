@@ -627,7 +627,8 @@
       "unpaid": "Unpaid",
       "paid": "Paid",
       "refundDue": "Refund due",
-      "cancelled": "Cancelled"
+      "cancelled": "Cancelled",
+      "empty": "No items yet"
     },
     "recordReturn": "Record return",
     "takePayment": "Take payment",
@@ -820,7 +821,15 @@
     "cancelled": "CANCELLED",
     "voided": "VOID",
     "thanks": "Thank you",
-    "receivedBy": "Received by"
+    "receivedBy": "Received by",
+    "invoiceTotal": "Invoice total",
+    "paidToDate": "Paid to date",
+    "balanceAfter": "Balance after this",
+    "advancesToDate": "Advances to date",
+    "paidOutBy": "Paid out by",
+    "damaged": "Damaged",
+    "lost": "Lost",
+    "reason": "Reason"
   },
   "reports": {
     "title": "Reports",

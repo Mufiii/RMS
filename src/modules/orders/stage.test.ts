@@ -10,8 +10,9 @@ describe("orderStage", () => {
     expect(orderStage({ ...open, total: 10, out: 0 })).toBe("readyToBill");
   });
 
-  it("an open order with nothing on it is not ready to bill", () => {
-    expect(orderStage({ ...open, total: 0, out: 0 })).toBe("out");
+  it("an open order with nothing on it is empty: not out, not ready to bill", () => {
+    expect(orderStage({ ...open, total: 0, out: 0 })).toBe("empty");
+    expect(orderStage({ ...open, total: 0, out: 0, balance: -5_000 })).toBe("empty"); // an advance on it doesn't change that
   });
 
   it("invoiced orders follow the balance: owes, settled, excess held", () => {

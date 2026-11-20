@@ -627,7 +627,8 @@
       "unpaid": "അടയ്ക്കാനുണ്ട്",
       "paid": "അടച്ചു",
       "refundDue": "റീഫണ്ട് നൽകണം",
-      "cancelled": "റദ്ദാക്കി"
+      "cancelled": "റദ്ദാക്കി",
+      "empty": "സാധനങ്ങൾ ഇല്ല"
     },
     "recordReturn": "തിരിച്ചെടുക്കുക",
     "takePayment": "പണം സ്വീകരിക്കുക",
@@ -820,7 +821,15 @@
     "cancelled": "റദ്ദാക്കി",
     "voided": "അസാധു",
     "thanks": "നന്ദി",
-    "receivedBy": "സ്വീകരിച്ചത്"
+    "receivedBy": "സ്വീകരിച്ചത്",
+    "invoiceTotal": "ഇൻവോയ്സ് തുക",
+    "paidToDate": "ഇതുവരെ അടച്ചത്",
+    "balanceAfter": "ഇതിനു ശേഷം ബാക്കി",
+    "advancesToDate": "ഇതുവരെയുള്ള അഡ്വാൻസ്",
+    "paidOutBy": "പണം നൽകിയത്",
+    "damaged": "കേടായത്",
+    "lost": "നഷ്ടപ്പെട്ടത്",
+    "reason": "കാരണം"
   },
   "reports": {
     "title": "റിപ്പോർട്ടുകൾ",

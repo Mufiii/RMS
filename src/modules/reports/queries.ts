@@ -50,14 +50,21 @@ async function inventory(): Promise<ReportTable> {
   };
 }
 
-/** Every customer with orders: what they have out and what they owe (as of today). */
+/** Every customer with a non-cancelled order: what they have out and what they owe (as of today). */
 async function customers(today: string): Promise<ReportTable> {
   const [balances, list, out] = await Promise.all([
     balancesFor({}, today),
+    // Cancelled orders were entered by mistake: left out here as on the customer list and page (and in `balancesFor`).
     db.customer.findMany({
-      where: { orders: { some: {} } },
+      where: { orders: { some: { status: { not: "CANCELLED" } } } },
       orderBy: { name: "asc" },
-      select: { id: true, name: true, phone: true, isActive: true, orders: { select: { status: true, openedOn: true } } },
+      select: {
+        id: true,
+        name: true,
+        phone: true,
+        isActive: true,
+        orders: { where: { status: { not: "CANCELLED" } }, select: { status: true, openedOn: true } },
+      },
     }),
     db.issueLine.groupBy({
       by: ["orderId"],
