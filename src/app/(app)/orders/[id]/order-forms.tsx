@@ -26,9 +26,10 @@ export function IssueForm({
   const err = state.fieldErrors ?? {};
   const v = state.values ?? {};
   return (
-    <Card>
+    <Card id="issue" className="scroll-mt-24">
       <CardHeader>
         <CardTitle>{t("issueTitle")}</CardTitle>
+        <CardDescription>{t("issueHint")}</CardDescription>
       </CardHeader>
       <CardContent>
         {/* Remount after success so the editor starts empty again. */}
@@ -62,12 +63,12 @@ export function VoidLineForm({ orderId, lines }: { orderId: number; lines: { id:
   const [state, action] = useActionState(voidLineAction, initialFormState);
   if (lines.length === 0 && !state.message) return null;
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t("voidTitle")}</CardTitle>
-        <CardDescription>{t("voidHint")}</CardDescription>
-      </CardHeader>
-      <CardContent>
+    <section className="grid content-start gap-3">
+      <header className="grid gap-1">
+        <h3 className="text-sm font-semibold">{t("voidTitle")}</h3>
+        <p className="text-[13px] text-muted-foreground">{t("voidHint")}</p>
+      </header>
+      <div>
         <form key={state.nonce ?? "form"} action={action} className="grid gap-4">
           <input type="hidden" name="orderId" value={orderId} />
           <FormMessage message={state.message} ok={state.ok} />
@@ -81,8 +82,8 @@ export function VoidLineForm({ orderId, lines }: { orderId: number; lines: { id:
             </>
           )}
         </form>
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }
 
@@ -90,12 +91,12 @@ export function CancelOrderForm({ orderId }: { orderId: number }) {
   const t = useTranslations("orders");
   const [state, action] = useActionState(cancelOrderAction, initialFormState);
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t("cancelTitle")}</CardTitle>
-        <CardDescription>{t("cancelHint")}</CardDescription>
-      </CardHeader>
-      <CardContent>
+    <section className="grid content-start gap-3">
+      <header className="grid gap-1">
+        <h3 className="text-sm font-semibold">{t("cancelTitle")}</h3>
+        <p className="text-[13px] text-muted-foreground">{t("cancelHint")}</p>
+      </header>
+      <div>
         <form action={action} className="grid gap-4">
           <input type="hidden" name="orderId" value={orderId} />
           <FormMessage message={state.message} ok={state.ok} />
@@ -104,7 +105,7 @@ export function CancelOrderForm({ orderId }: { orderId: number }) {
             {t("cancel")}
           </SubmitButton>
         </form>
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }

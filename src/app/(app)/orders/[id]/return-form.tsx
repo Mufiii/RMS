@@ -98,7 +98,7 @@ export function ReturnForm({
     }));
 
   return (
-    <Card id="return" className="scroll-mt-20 lg:col-span-2">
+    <Card id="return" className="scroll-mt-24">
       <CardHeader>
         <CardTitle>{t("title")}</CardTitle>
         <CardDescription>{t("hint")}</CardDescription>
@@ -231,12 +231,12 @@ export function VoidReturnForm({ orderId, returns }: { orderId: number; returns:
   const [state, action] = useActionState(voidReturnAction, initialFormState);
   if (returns.length === 0 && !state.message) return null;
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t("voidTitle")}</CardTitle>
-        <CardDescription>{t("voidHint")}</CardDescription>
-      </CardHeader>
-      <CardContent>
+    <section className="grid content-start gap-3">
+      <header className="grid gap-1">
+        <h3 className="text-sm font-semibold">{t("voidTitle")}</h3>
+        <p className="text-[13px] text-muted-foreground">{t("voidHint")}</p>
+      </header>
+      <div>
         <form key={state.nonce ?? "form"} action={action} className="grid gap-4">
           <input type="hidden" name="orderId" value={orderId} />
           <FormMessage message={state.message} ok={state.ok} />
@@ -250,7 +250,7 @@ export function VoidReturnForm({ orderId, returns }: { orderId: number; returns:
             </>
           )}
         </form>
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }

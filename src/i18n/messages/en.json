@@ -635,7 +635,34 @@
     "generateInvoice": "Generate invoice",
     "printStatement": "Print statement",
     "printInvoice": "Print invoice",
-    "callCustomer": "Call"
+    "callCustomer": "Call",
+    "progressLabel": "Order progress",
+    "progress": {
+      "issued": "Issued",
+      "returned": "All returned",
+      "invoiced": "Invoiced",
+      "paid": "Paid"
+    },
+    "progressState": {
+      "done": "done",
+      "current": "current step",
+      "todo": "still to do"
+    },
+    "progressDetail": {
+      "pieces": "{count, plural, =1 {1 piece} other {# pieces}}",
+      "notYet": "Not yet",
+      "advance": "{amount} advance"
+    },
+    "piecesOutTile": "Pieces out",
+    "piecesTileDetail": "of {total} · {back} back",
+    "rentSoFarTile": "Rent so far",
+    "receivedTileDetail": "{count, plural, =0 {No receipts yet} =1 {1 receipt} other {# receipts}}",
+    "refundedDetail": "{amount} refunded",
+    "moneyTitle": "Money",
+    "correctionsTitle": "Corrections",
+    "correctionsHint": "Admin only. For entries made by mistake. Nothing is deleted: each correction stays on record with its reason.",
+    "issueHint": "Issue more items on this order. Each batch keeps its own issue date.",
+    "noIssues": "No items issued yet."
   },
   "returns": {
     "title": "Record return",

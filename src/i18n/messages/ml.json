@@ -635,7 +635,34 @@
     "generateInvoice": "ഇൻവോയ്സ് ഉണ്ടാക്കുക",
     "printStatement": "സ്റ്റേറ്റ്മെന്റ് പ്രിന്റ്",
     "printInvoice": "ഇൻവോയ്സ് പ്രിന്റ്",
-    "callCustomer": "വിളിക്കുക"
+    "callCustomer": "വിളിക്കുക",
+    "progressLabel": "ഓർഡറിന്റെ പുരോഗതി",
+    "progress": {
+      "issued": "നൽകി",
+      "returned": "എല്ലാം തിരിച്ചെത്തി",
+      "invoiced": "ഇൻവോയ്സ് ചെയ്തു",
+      "paid": "അടച്ചു"
+    },
+    "progressState": {
+      "done": "പൂർത്തിയായി",
+      "current": "ഇപ്പോഴത്തെ ഘട്ടം",
+      "todo": "ഇനി ചെയ്യാനുള്ളത്"
+    },
+    "progressDetail": {
+      "pieces": "{count, plural, =1 {1 എണ്ണം} other {# എണ്ണം}}",
+      "notYet": "ഇതുവരെ ഇല്ല",
+      "advance": "{amount} അഡ്വാൻസ്"
+    },
+    "piecesOutTile": "പുറത്തുള്ള എണ്ണം",
+    "piecesTileDetail": "ആകെ {total} · {back} തിരികെ",
+    "rentSoFarTile": "ഇതുവരെയുള്ള വാടക",
+    "receivedTileDetail": "{count, plural, =0 {രസീത് ഇല്ല} =1 {1 രസീത്} other {# രസീതുകൾ}}",
+    "refundedDetail": "{amount} തിരികെ നൽകി",
+    "moneyTitle": "പണം",
+    "correctionsTitle": "തിരുത്തലുകൾ",
+    "correctionsHint": "അഡ്മിന് മാത്രം. തെറ്റായി ചേർത്തവ തിരുത്താൻ. ഒന്നും മായ്ക്കില്ല: ഓരോ തിരുത്തലും കാരണത്തോടെ രേഖയിൽ ഉണ്ടാകും.",
+    "issueHint": "ഈ ഓർഡറിൽ കൂടുതൽ സാധനങ്ങൾ നൽകുക. ഓരോ തവണയ്ക്കും സ്വന്തം തീയതി ഉണ്ടാകും.",
+    "noIssues": "ഇതുവരെ ഒന്നും നൽകിയിട്ടില്ല."
   },
   "returns": {
     "title": "തിരികെ വരവ് രേഖപ്പെടുത്തുക",

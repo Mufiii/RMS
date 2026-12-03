@@ -41,7 +41,7 @@ export function PaymentForm({ orderId, isAdvance, due }: { orderId: number; isAd
   const t = useTranslations("payments");
   const [state, action] = useActionState(recordPaymentAction, initialFormState);
   return (
-    <Card id="payment" className="scroll-mt-20">
+    <Card id="payment" className="scroll-mt-24">
       <CardHeader>
         <CardTitle>{isAdvance ? t("recordAdvance") : t("recordPayment")}</CardTitle>
         <CardDescription>{isAdvance ? t("advanceHint") : t("dueHint", { due: due ?? "" })}</CardDescription>
@@ -62,7 +62,7 @@ export function RefundForm({ orderId, excess }: { orderId: number; excess: strin
   const t = useTranslations("payments");
   const [state, action] = useActionState(recordRefundAction, initialFormState);
   return (
-    <Card className="border-amber-500/40">
+    <Card id="refund" className="scroll-mt-24 ring-2 ring-(--dash-amber)/35">
       <CardHeader>
         <CardTitle>{t("refundTitle")}</CardTitle>
         <CardDescription>{t("refundHint", { excess })}</CardDescription>
@@ -84,12 +84,12 @@ export function VoidPaymentForm({ orderId, payments }: { orderId: number; paymen
   const [state, action] = useActionState(voidPaymentAction, initialFormState);
   if (payments.length === 0 && !state.message) return null;
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t("voidTitle")}</CardTitle>
-        <CardDescription>{t("voidHint")}</CardDescription>
-      </CardHeader>
-      <CardContent>
+    <section className="grid content-start gap-3">
+      <header className="grid gap-1">
+        <h3 className="text-sm font-semibold">{t("voidTitle")}</h3>
+        <p className="text-[13px] text-muted-foreground">{t("voidHint")}</p>
+      </header>
+      <div>
         <form key={state.nonce ?? "form"} action={action} className="grid gap-4">
           <input type="hidden" name="orderId" value={orderId} />
           <FormMessage message={state.message} ok={state.ok} />
@@ -103,7 +103,7 @@ export function VoidPaymentForm({ orderId, payments }: { orderId: number; paymen
             </>
           )}
         </form>
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }
