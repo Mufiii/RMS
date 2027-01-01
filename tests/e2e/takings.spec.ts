@@ -40,9 +40,9 @@ test("staff take an advance on an open order; the statement and receipt show it"
   const receipt = page.locator("p[role=status]").getByRole("link", { name: "Print" });
   const href = await receipt.getAttribute("href");
   await page.goto(href!);
-  await expect(page.locator("main.slip")).toContainText("രസീത് Receipt");
+  await expect(page.locator("main.slip")).toContainText("രസീത്");
   await expect(page.locator("main.slip")).toContainText("₹500.00");
-  await expect(page.locator("main.slip")).toContainText("പണം / Cash");
+  await expect(page.locator("main.slip")).toContainText("പണം · അഡ്വാൻസ്");
 });
 
 test("after the invoice, a payment can't exceed the balance; cheques need a number", async ({ page }) => {
@@ -118,7 +118,7 @@ test("the customer page shows what is outstanding across orders", async ({ page 
   await expect(page.getByTestId("customer-outstanding")).toContainText("Open orders so far (rent to today − advances)₹1,200.00");
 });
 
-test("invoice and statement print as bilingual slips, and download as PDF", async ({ page }) => {
+test("invoice and statement print as Malayalam slips, and download as PDF", async ({ page }) => {
   await asStaff(page);
   await openOrder(page, "2");
   const inv = page.getByTestId("closed-notice").getByRole("link");
@@ -127,15 +127,15 @@ test("invoice and statement print as bilingual slips, and download as PDF", asyn
 
   await page.goto(`/print/invoice/${invoiceId}`);
   const slip = page.locator("main.slip");
-  await expect(slip).toContainText("ഇൻവോയ്സ് Invoice");
-  await expect(slip).toContainText("കിഴിവ് Discount");
+  await expect(slip).toContainText("കസ്റ്റമർ ബിൽ");
+  await expect(slip).toContainText("കിഴിവ്");
   await expect(slip).toContainText("₹200.00");
 
   await openOrder(page, "1");
   await expect(page).toHaveURL(/\/orders\/\d+$/);
   const orderId = page.url().split("/").pop();
   await page.goto(`/print/statement/${orderId}`);
-  await expect(page.locator("main.slip")).toContainText("സ്റ്റേറ്റ്മെന്റ് Statement");
+  await expect(page.locator("main.slip")).toContainText("സ്റ്റേറ്റ്മെന്റ്");
   await expect(page.locator("main.slip")).toContainText("₹1,200.00");
 
   const pdf = await page.request.get(`/api/pdf/invoice/${invoiceId}`);

@@ -65,9 +65,13 @@ export default async function NewOrderPage({ searchParams }: PageProps<"/orders/
                 <Link href={`/orders/new?customer=${c.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-muted/40">
                   <span className="text-xs text-muted-foreground tabular-nums">#{c.id}</span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium">{c.name}</span>
+                    <span className="block truncate font-medium">
+                      {c.name}
+                      {c.nameMl && <span lang="ml" className="ml-2 font-normal text-muted-foreground">{c.nameMl}</span>}
+                    </span>
                     <span className="block truncate text-sm text-muted-foreground">
                       {formatPhone(c.phone)}
+                      {c.work ? ` · ${c.work}` : ""}
                       {c.address ? ` · ${c.address}` : ""}
                     </span>
                   </span>

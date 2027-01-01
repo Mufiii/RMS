@@ -249,6 +249,10 @@ model Customer {
   /// Shown as the customer number.
   id            Int      @id @default(autoincrement())
   name          String
+  /// Name in Malayalam, as the shop knows the customer.
+  nameMl        String?  @map("name_ml")
+  /// Trade or business (e.g. Electrician, Goods Auto, Well work).
+  work          String?
   /// Digits only, normalised (see modules/customers/phone.ts). Not unique: families share numbers.
   phone         String
   altPhone      String?  @map("alt_phone")

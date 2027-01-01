@@ -17,6 +17,8 @@ import { ID_PROOF_TYPES } from "@/modules/customers/schema";
 export type CustomerFormDefaults = {
   id?: number;
   name: string;
+  nameMl: string;
+  work: string;
   phone: string;
   altPhone: string;
   address: string;
@@ -84,6 +86,10 @@ export function CustomerForm({ defaults }: { defaults: CustomerFormDefaults }) {
           )}
 
           <Field label={t("customers.name")} name="name" required defaultValue={v.name} error={err.name} autoFocus={!isEdit} />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label={t("customers.nameMl")} name="nameMl" lang="ml" defaultValue={v.nameMl} error={err.nameMl} />
+            <Field label={t("customers.work")} name="work" defaultValue={v.work} error={err.work} />
+          </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field
               label={t("customers.phone")}

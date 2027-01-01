@@ -61,9 +61,17 @@ test("adding more items later; can't take more than is available", async ({ page
   await asStaff(page);
   await page.goto(orderUrl);
   await page.getByLabel("Product 1").selectOption({ label: "Steel prop 3 m (PROP-3M) — 65 available" });
+  // The box refuses 0 and stops at the available count.
+  await page.getByLabel("Quantity").fill("0");
+  await expect(page.getByLabel("Quantity")).toHaveValue("");
+  await expect(page.getByText("Enter 1 or more")).toBeVisible();
   await page.getByLabel("Quantity").fill("66");
-  // The browser enforces max=available; bypass it to prove the server checks too.
-  await page.getByLabel("Quantity").evaluate((el: HTMLInputElement) => el.removeAttribute("max"));
+  await expect(page.getByLabel("Quantity")).toHaveValue("65");
+  await expect(page.getByText("Only 65 available")).toBeVisible();
+  // Bypass the box (edit the posted field) to prove the server checks too.
+  await page.locator('input[name="lines"]').evaluate((el: HTMLInputElement) => {
+    el.value = el.value.replace('"quantity":65', '"quantity":66');
+  });
   await page.getByRole("button", { name: "Issue items" }).click();
   await fail(page, "Only 65 Steel prop 3 m available");
 

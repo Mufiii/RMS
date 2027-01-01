@@ -1,12 +1,28 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { useFlashMessage } from "@/components/flash";
 import { Field, FormMessage, SelectField, SubmitButton } from "@/components/form";
 import { initialFormState, type FormState } from "@/lib/form-state";
 import { recordPaymentAction, recordRefundAction, voidPaymentAction } from "@/modules/payments/actions";
 import { PAYMENT_MODES } from "@/modules/payments/schema";
+
+/**
+ * React resets a form after every action, and a select would then fall back to
+ * the value it first mounted with (e.g. Cash after a refused cheque). A new key
+ * for every server response remounts the fields with the echoed values.
+ */
+function useResponseKey(state: FormState): number {
+  const [seen, setSeen] = useState(state);
+  const [key, setKey] = useState(0);
+  if (seen !== state) {
+    setSeen(state);
+    setKey(key + 1);
+  }
+  return key;
+}
 
 function MoneyFields({ state }: { state: FormState }) {
   const t = useTranslations("payments");
@@ -40,6 +56,7 @@ function MoneyFields({ state }: { state: FormState }) {
 export function PaymentForm({ orderId, isAdvance, due }: { orderId: number; isAdvance: boolean; due: string | null }) {
   const t = useTranslations("payments");
   const [state, action] = useActionState(recordPaymentAction, initialFormState);
+  const formKey = useResponseKey(state);
   return (
     <Card id="payment" className="scroll-mt-24">
       <CardHeader>
@@ -47,7 +64,7 @@ export function PaymentForm({ orderId, isAdvance, due }: { orderId: number; isAd
         <CardDescription>{isAdvance ? t("advanceHint") : t("dueHint", { due: due ?? "" })}</CardDescription>
       </CardHeader>
       <CardContent>
-        <form action={action} className="grid gap-4">
+        <form key={formKey} action={action} className="grid gap-4">
           <input type="hidden" name="orderId" value={orderId} />
           <FormMessage message={state.message} ok={state.ok} />
           <MoneyFields state={state} />
@@ -61,6 +78,7 @@ export function PaymentForm({ orderId, isAdvance, due }: { orderId: number; isAd
 export function RefundForm({ orderId, excess }: { orderId: number; excess: string }) {
   const t = useTranslations("payments");
   const [state, action] = useActionState(recordRefundAction, initialFormState);
+  const formKey = useResponseKey(state);
   return (
     <Card id="refund" className="scroll-mt-24 ring-2 ring-(--dash-amber)/35">
       <CardHeader>
@@ -68,7 +86,7 @@ export function RefundForm({ orderId, excess }: { orderId: number; excess: strin
         <CardDescription>{t("refundHint", { excess })}</CardDescription>
       </CardHeader>
       <CardContent>
-        <form action={action} className="grid gap-4">
+        <form key={formKey} action={action} className="grid gap-4">
           <input type="hidden" name="orderId" value={orderId} />
           <FormMessage message={state.message} ok={state.ok} />
           <MoneyFields state={state} />
@@ -82,7 +100,8 @@ export function RefundForm({ orderId, excess }: { orderId: number; excess: strin
 export function VoidPaymentForm({ orderId, payments }: { orderId: number; payments: { id: number; label: string }[] }) {
   const t = useTranslations("payments");
   const [state, action] = useActionState(voidPaymentAction, initialFormState);
-  if (payments.length === 0 && !state.message) return null;
+  const message = useFlashMessage(state);
+  if (payments.length === 0 && !message) return null;
   return (
     <section className="grid content-start gap-3">
       <header className="grid gap-1">
@@ -92,7 +111,7 @@ export function VoidPaymentForm({ orderId, payments }: { orderId: number; paymen
       <div>
         <form key={state.nonce ?? "form"} action={action} className="grid gap-4">
           <input type="hidden" name="orderId" value={orderId} />
-          <FormMessage message={state.message} ok={state.ok} />
+          <FormMessage message={message} ok={state.ok} />
           {payments.length > 0 && (
             <>
               <SelectField label={t("choosePayment")} name="paymentId" options={payments.map((p) => ({ value: String(p.id), label: p.label }))} />

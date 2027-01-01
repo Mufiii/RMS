@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { getLocale, getTranslations } from "next-intl/server";
-import { ArrowDown, ArrowRight, ArrowUp, Boxes, FileText, IndianRupee, Phone, TrendingUp, Users } from "lucide-react";
+import { ArrowRight, Boxes, FileText, IndianRupee, Phone, TrendingUp, Users } from "lucide-react";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PageHeader } from "@/components/page-header";
@@ -9,7 +9,6 @@ import { SlipNo } from "@/components/slip-no";
 import { Pill, StatTile as Tile, type Tone } from "@/components/stat-tile";
 import { businessToday, formatDate } from "@/lib/dates";
 import { compactINR, formatINR } from "@/lib/money";
-import { cn } from "@/lib/utils";
 import { requirePagePermission } from "@/modules/auth/session";
 import { formatPhone } from "@/modules/customers/phone";
 import { dashboard, type RentalState } from "@/modules/reports/dashboard";
@@ -58,7 +57,6 @@ export default async function DashboardPage() {
 
   const monthFmt = new Intl.DateTimeFormat(ml ? "ml-IN" : "en-IN", { month: "short", year: "2-digit", timeZone: "UTC" });
   const months = d.months.map((m) => ({ ...m, label: monthFmt.format(new Date(`${m.month}-01T00:00:00Z`)) }));
-  const mtd = d.monthToDate;
   const overdueRows = d.longRentals.slice(0, 6);
 
   return (
@@ -87,15 +85,6 @@ export default async function DashboardPage() {
             icon={Boxes}
             label={t("rentalItemsTitle")}
             value={String(d.stock.owned)}
-            detail={
-              <>
-                {t("itemsAvailable", { count: d.stock.available })}
-                <br />
-                {t("itemsOnRent", { count: d.stock.onRent })}
-                <br />
-                {t("openRentSub", { amount: formatINR(d.openSoFar) })}
-              </>
-            }
             href="/products"
           />
           <Tile
@@ -105,7 +94,6 @@ export default async function DashboardPage() {
             icon={Users}
             label={t("customersTitle")}
             value={String(d.customers.active)}
-            detail={t("newThisMonth", { count: d.customers.newThisMonth })}
             href="/customers"
           />
           <Tile
@@ -115,13 +103,6 @@ export default async function DashboardPage() {
             icon={FileText}
             label={t("activeRentalsTitle")}
             value={String(d.openOrders)}
-            detail={
-              <>
-                <span className={cn(d.overdueOrders > 0 && "font-medium text-(--dash-red)")}>{t("overdueOrders", { count: d.overdueOrders })}</span>
-                <br />
-                {t("dueFrom", { amount: formatINR(d.billedDue) })}
-              </>
-            }
             href="/orders?status=OPEN"
           />
           <Tile
@@ -131,19 +112,6 @@ export default async function DashboardPage() {
             icon={IndianRupee}
             label={t("todayTitle")}
             value={formatINR(d.today.net)}
-            detail={
-              <>
-                {t("todayInvoices", { count: d.today.invoices.count })}
-                <br />
-                {t("todayBilled", { billed: formatINR(d.today.invoices.billed) })}
-                {d.today.refunded > 0 && (
-                  <>
-                    <br />
-                    {t("refunded", { amount: formatINR(d.today.refunded) })}
-                  </>
-                )}
-              </>
-            }
             href="/payments"
           />
           <Tile
@@ -152,21 +120,7 @@ export default async function DashboardPage() {
             tone="red"
             icon={TrendingUp}
             label={t("monthTitle")}
-            value={formatINR(mtd.current)}
-            detail={
-              mtd.changePct === null ? (
-                t("noLastMonth")
-              ) : (
-                <>
-                  <span className={cn("inline-flex items-center gap-1 font-medium", mtd.changePct >= 0 ? "text-(--dash-green)" : "text-(--dash-red)")}>
-                    {mtd.changePct >= 0 ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" />}
-                    {Math.abs(mtd.changePct)}%
-                  </span>
-                  <br />
-                  {t("vsLastMonth")}
-                </>
-              )
-            }
+            value={formatINR(d.monthToDate.current)}
             href="/reports?r=collections"
           />
         </div>

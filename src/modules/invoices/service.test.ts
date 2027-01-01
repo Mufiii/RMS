@@ -252,10 +252,12 @@ describe("buildStatement (running statement)", () => {
     await ret("2026-11-03", [{ issueLineId: propLine, good: 4 }]);
     await ret("2026-11-04", [{ issueLineId: genLines[1], damaged: 1, damagedAmount: "2500", damagedNote: "Starter broken" }]);
     const s = buildStatement((await getOrder(orderId))!, "2026-11-07");
-    expect(s.returned.map((r) => [r.product.name, r.quantity, r.days, r.rent, r.damage])).toEqual([
-      ["Prop", 4, 3, 9600, 0],
-      ["Generator", 1, 4, 600000, 250000],
+    expect(s.returned.map((r) => [r.product.name, r.quantity, r.ratePaise, r.days, r.rent, r.damage])).toEqual([
+      ["Prop", 4, 800, 3, 9600, 0],
+      ["Generator", 1, 150000, 4, 600000, 250000],
     ]);
+    // Each batch shows its working: quantity × rate × days = rent.
+    for (const r of s.returned) expect(r.quantity * r.ratePaise * r.days).toBe(r.rent);
     expect(s.out.map((o) => [o.product.name, o.serialNo, o.qtyOutstanding, o.daysSoFar, o.accrued])).toEqual([
       ["Prop", null, 6, 7, 6 * 800 * 7],
       ["Generator", "G1", 1, 7, 150000 * 7],

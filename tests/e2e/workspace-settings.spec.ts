@@ -63,7 +63,8 @@ test("logo: only real PNG/JPEG files are accepted, and it prints on slips", asyn
   const receipt = page.getByTestId("day-payments").getByRole("link").first();
   await page.goto((await receipt.getAttribute("href"))!);
   await expect(page.locator("main.slip img.logo")).toBeVisible();
-  await expect(page.locator("main.slip h1")).toHaveText("ശ്രീ കൃഷ്ണ മോട്ടോഴ്സ്");
+  await expect(page.locator("main.slip h1")).toHaveText("Sree Krishna Motors");
+  await expect(page.locator("main.slip .thanks")).toContainText("ശ്രീ കൃഷ്ണ മോട്ടോഴ്സ്");
   await expect(page.locator("main.slip")).toContainText("98470 12345");
 
   await page.goto("/settings");

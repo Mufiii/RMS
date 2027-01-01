@@ -5,6 +5,7 @@ import { CircleAlert, CircleCheck, FileCheck2, Package, PackageCheck, PackagePlu
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { buttonVariants } from "@/components/ui/button";
 import { PageHeader } from "@/components/page-header";
+import { FlashNotice } from "@/components/flash";
 import { Notice } from "@/components/notice";
 import { PrintLinks } from "@/components/print-links";
 import { Pill, StatTile, type Tone } from "@/components/stat-tile";
@@ -23,8 +24,10 @@ import { balance as balanceOf } from "@/modules/billing/engine";
 import { OrderStageBadge } from "../status-badge";
 import { CancelOrderForm, IssueForm, VoidLineForm } from "./order-forms";
 import { GenerateInvoiceForm } from "./invoice-forms";
-import { ReturnForm, VoidReturnForm } from "./return-form";
+import { ReturnDialog } from "./return-dialog";
+import { VoidReturnForm } from "./return-form";
 import { PaymentForm, RefundForm, VoidPaymentForm } from "./payment-forms";
+import { BillBreakdown } from "./bill-breakdown";
 import { MoneyCard } from "./money-card";
 import { OrderHistory } from "./history";
 import { OrderProgress, type ProgressStep } from "./order-progress";
@@ -82,6 +85,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
     serial: l.unit?.serialNo ?? null,
     outstanding: l.quantity - l.qtyReturned,
     issuedOn: formatDate(l.issueDate),
+    rate: t("perDay", { rate: formatINR(toPaise(l.dailyRate)) }),
   }));
   const voidableReturns = order.returns
     .filter((r) => r.status === "ACTIVE")
@@ -181,7 +185,8 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
         {order.siteAddress && <div>{order.siteAddress}</div>}
       </PageHeader>
 
-      {saved === "created" && <Notice tone="success">{t("createdOrder")}</Notice>}
+      {/* "Just done" banners close themselves; the ones describing the order's state stay. */}
+      {saved === "created" && <FlashNotice tone="success">{t("createdOrder")}</FlashNotice>}
       {isCancelled && (
         <Notice tone="info">
           {t("cancelledBy", {
@@ -192,11 +197,11 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
         </Notice>
       )}
       {savedReceipt && (
-        <Notice tone="success" action={<PrintLinks doc="receipt" id={savedReceipt.id} />}>
+        <FlashNotice key={savedReceipt.id} tone="success" action={<PrintLinks doc="receipt" id={savedReceipt.id} />}>
           {tp(saved === "refund" ? "savedRefund" : "savedPayment", { no: savedReceipt.receiptNo })}
-        </Notice>
+        </FlashNotice>
       )}
-      {saved === "invoiceCancelled" && <Notice tone="success">{ti("cancelledNotice")}</Notice>}
+      {saved === "invoiceCancelled" && <FlashNotice tone="success">{ti("cancelledNotice")}</FlashNotice>}
       {order.status === "CLOSED" && liveInvoice && (
         <Notice tone="info" data-testid="closed-notice">
           {ti.rich("closedWith", {
@@ -211,6 +216,16 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
         </Notice>
       )}
       {allReturned && <Notice tone="success">{tr("allReturned")}</Notice>}
+      {isOpen && can(me.role, "return.create") && (
+        <ReturnDialog
+          orderId={order.id}
+          orderNo={order.orderNo}
+          lines={returnable}
+          canBackdate={can(me.role, "date.backdate")}
+          today={businessToday()}
+          total={formatINR(statement?.total ?? 0)}
+        />
+      )}
 
       {!isCancelled && (
         <>
@@ -294,8 +309,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
                           </span>
                           {a && (
                             <span className="text-right text-xs text-muted-foreground tabular-nums">
-                              {`${a.qtyOutstanding} × ${formatINR(a.ratePaise)} × ${tr("days", { count: a.daysSoFar })} = `}
-                              <b className="text-sm font-semibold text-foreground">{formatINR(a.accrued)}</b>
+                              {tr("days", { count: a.daysSoFar })} · <b className="text-sm font-semibold text-foreground">{formatINR(a.accrued)}</b>
                             </span>
                           )}
                         </li>
@@ -306,7 +320,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
               </CardContent>
             </Card>
 
-            {canReturn && <ReturnForm orderId={order.id} lines={returnable} canBackdate={can(me.role, "date.backdate")} today={businessToday()} />}
+            {statement && <BillBreakdown statement={statement} />}
 
             {canIssue && (
               <IssueForm

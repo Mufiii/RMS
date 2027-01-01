@@ -14,6 +14,8 @@ export default async function NewCustomerPage({ searchParams }: PageProps<"/cust
       <CustomerForm
         defaults={{
           name: "",
+          nameMl: "",
+          work: "",
           phone: typeof phone === "string" ? phone.slice(0, 20) : "",
           altPhone: "",
           address: "",

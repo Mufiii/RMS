@@ -163,8 +163,14 @@ export default async function CustomersPage({ searchParams }: PageProps<"/custom
                           <Link href={`/customers/${c.id}`} className="block truncate font-medium hover:text-primary hover:underline">
                             {c.name}
                           </Link>
+                          {c.nameMl && (
+                            <span lang="ml" className="block truncate text-[13px] text-muted-foreground">
+                              {c.nameMl}
+                            </span>
+                          )}
                           <span className="text-[13px] text-muted-foreground tabular-nums">
                             #{c.id}
+                            {c.work && ` · ${c.work}`}
                             <span className="md:hidden"> · {formatPhone(c.phone)}</span>
                           </span>
                         </div>

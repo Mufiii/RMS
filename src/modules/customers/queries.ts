@@ -18,7 +18,11 @@ export function buildCustomerWhere(qRaw: string, status: CustomerStatusFilter): 
     status === "all" ? {} : { isActive: status === "active" };
   if (!q) return statusWhere;
 
-  const or: Prisma.CustomerWhereInput[] = [{ name: { contains: q, mode: "insensitive" } }];
+  const or: Prisma.CustomerWhereInput[] = [
+    { name: { contains: q, mode: "insensitive" } },
+    { nameMl: { contains: q, mode: "insensitive" } },
+    { work: { contains: q, mode: "insensitive" } },
+  ];
   const idMatch = /^#?(\d{1,9})$/.exec(q);
   if (idMatch) or.push({ id: Number(idMatch[1]) });
   if (/^[\d\s+()-]+$/.test(q)) {
@@ -58,6 +62,8 @@ export async function searchCustomers(q: string, status: CustomerStatusFilter, p
       select: {
         id: true,
         name: true,
+        nameMl: true,
+        work: true,
         phone: true,
         altPhone: true,
         isActive: true,

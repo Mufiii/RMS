@@ -43,7 +43,12 @@ export type StatementSource = {
  */
 export function buildStatement(order: StatementSource, today: string) {
   const issueDateOf = new Map<number, string>();
-  for (const i of order.issues) for (const l of i.lines) issueDateOf.set(l.id, fromDbDate(i.issueDate));
+  const rateOf = new Map<number, number>();
+  for (const i of order.issues)
+    for (const l of i.lines) {
+      issueDateOf.set(l.id, fromDbDate(i.issueDate));
+      rateOf.set(l.id, toPaise(l.dailyRate));
+    }
 
   const returned = order.returns
     .filter((r) => r.status === "ACTIVE")
@@ -53,6 +58,8 @@ export function buildStatement(order: StatementSource, today: string) {
         product: l.issueLine.product,
         serialNo: l.issueLine.unit?.serialNo ?? null,
         quantity: l.quantity,
+        // The issue line's snapshotted daily rate, so a batch can show qty × rate × days = rent.
+        ratePaise: rateOf.get(l.issueLineId) ?? 0,
         condition: l.condition,
         issueDate: issueDateOf.get(l.issueLineId) ?? "",
         returnDate: fromDbDate(r.returnDate),

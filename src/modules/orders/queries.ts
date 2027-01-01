@@ -222,7 +222,11 @@ export function customerItemsOut(customerId: number) {
 /** Customer search for the "new order" picker (active customers only). */
 export function pickCustomers(q: string) {
   const query = q.trim();
-  const or: Prisma.CustomerWhereInput[] = [{ name: { contains: query, mode: "insensitive" } }];
+  const or: Prisma.CustomerWhereInput[] = [
+    { name: { contains: query, mode: "insensitive" } },
+    { nameMl: { contains: query, mode: "insensitive" } },
+    { work: { contains: query, mode: "insensitive" } },
+  ];
   const digits = query.replace(/\D/g, "");
   if (digits.length >= 3) {
     const needle = digits.length >= 10 ? normalizePhone(digits) : digits;
@@ -233,6 +237,6 @@ export function pickCustomers(q: string) {
     where: { isActive: true, ...(query ? { OR: or } : {}) },
     orderBy: query ? { name: "asc" } : { createdAt: "desc" },
     take: 20,
-    select: { id: true, name: true, phone: true, address: true },
+    select: { id: true, name: true, nameMl: true, work: true, phone: true, address: true },
   });
 }

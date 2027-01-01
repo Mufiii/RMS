@@ -81,7 +81,7 @@ Change control: none of the rules below may be changed without the client's expl
 | Backdating | **Admin only.** Staff entries always use today's date (Asia/Kolkata). Every backdated entry is written to the audit log. Future dates are never allowed. |
 | Backdating scope | **Issue and return dates only.** Payment dates are never backdated; every payment uses today's date (Asia/Kolkata). |
 | Refunds | **Staff and admin.** Allowed only when the order's final invoice exists and the amount paid exceeds the invoice total; refund ≤ excess. |
-| Printed documents | **Bilingual** (Malayalam + English labels) on invoices, statements and receipts, whatever language the interface is in. |
+| Printed documents | **Malayalam labels** on invoices, statements and receipts, whatever language the interface is in (owner's bill design, Dec 2026; earlier they were bilingual). The shop name and address in the header print as entered in Settings. |
 
 ### 9. Derived rules (follow from the confirmed rules; listed for transparency)
 

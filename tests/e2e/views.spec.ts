@@ -42,7 +42,7 @@ test("the dashboard flags a rental out 30+ days and shows today's money", async 
   await expect(long.first().getByRole("link", { name: "Call" })).toHaveAttribute("href", /^tel:/);
   await expect(page.getByTestId("tile-today")).toContainText("₹700.00");
   await expect(page.getByTestId("tile-items")).toContainText("Total Rental Items");
-  await expect(page.getByTestId("tile-active")).toContainText("1 overdue");
+  await expect(page.getByTestId("tile-active")).toContainText("Active Rentals");
   await expect(page.getByTestId("months").locator("li")).toHaveCount(6);
   await expect(page.getByTestId("months").locator("li").last()).toContainText("₹700.00");
   await expect(page.getByTestId("stock-tooLong")).toContainText("Out 30+ days");

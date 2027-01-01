@@ -19,7 +19,7 @@ test("staff add a customer and see their details page", async ({ page }) => {
   await expect(page.getByText("No customers yet")).toBeVisible();
   await main(page).getByRole("link", { name: "New customer" }).first().click();
 
-  await page.getByLabel("Name").fill("Ravi Kumar");
+  await page.getByLabel("Name", { exact: true }).fill("Ravi Kumar");
   await page.getByLabel("Phone", { exact: true }).fill("+91 98470-12345");
   await page.getByLabel("Address").fill("Near temple, Aluva");
   await page.getByLabel("ID proof", { exact: true }).selectOption("AADHAAR");
@@ -37,26 +37,26 @@ test("staff add a customer and see their details page", async ({ page }) => {
 test("validation errors keep the typed values", async ({ page }) => {
   await loginStaff(page);
   await page.goto("/customers/new");
-  await page.getByLabel("Name").fill("Bad Phone");
+  await page.getByLabel("Name", { exact: true }).fill("Bad Phone");
   await page.getByLabel("Phone", { exact: true }).fill("12");
   await page.getByLabel("ID proof number").fill("XYZ");
   await page.getByRole("button", { name: "Create" }).click();
   await expect(page.getByText("Enter a valid phone number (6–15 digits)")).toBeVisible();
   await expect(page.getByText("Choose the ID proof type")).toBeVisible();
-  await expect(page.getByLabel("Name")).toHaveValue("Bad Phone");
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Bad Phone");
 });
 
 test("a phone number already in use needs confirmation", async ({ page }) => {
   await loginStaff(page);
   await page.goto("/customers/new");
-  await page.getByLabel("Name").fill("Ravi's brother");
+  await page.getByLabel("Name", { exact: true }).fill("Ravi's brother");
   await page.getByLabel("Phone", { exact: true }).fill("098470 12345"); // same number, typed differently
   await page.getByRole("button", { name: "Create" }).click();
 
   const warning = page.locator("div[role=alert]").filter({ hasText: "already used" });
   await expect(warning).toContainText("already used by the customer(s) below");
   await expect(warning.getByRole("link", { name: "#1 Ravi Kumar" })).toBeVisible();
-  await expect(page.getByLabel("Name")).toHaveValue("Ravi's brother");
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Ravi's brother");
 
   // Submitting again without ticking the box still doesn't save.
   await page.getByRole("button", { name: "Create" }).click();
@@ -150,7 +150,7 @@ test("admin deletes a customer with no history after confirming", async ({ page 
   await expect(page).toHaveURL(/\/dashboard$/);
 
   await page.goto("/customers/new");
-  await page.getByLabel("Name").fill("Typo Entry");
+  await page.getByLabel("Name", { exact: true }).fill("Typo Entry");
   await page.getByLabel("Phone", { exact: true }).fill("9847055555");
   await page.getByRole("button", { name: "Create" }).click();
   await expect(page).toHaveURL(/\/customers\/\d+\?saved=created$/);

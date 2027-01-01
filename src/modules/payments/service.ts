@@ -30,6 +30,17 @@ async function insertPayment(tx: Tx, actor: Actor, order: { id: number; customer
     type === "REFUND"
       ? await nextDocumentNumber(tx, "REFUND", today, settings?.refundPrefix ?? "RFD")
       : await nextDocumentNumber(tx, "RECEIPT", today, settings?.receiptPrefix ?? "RCP");
+
+  // Receipt snapshot (docs/modules/07-payments-receipts.md): fixed now, never updated.
+  const customer = await tx.customer.findUniqueOrThrow({ where: { id: order.customerId }, select: { name: true, phone: true } });
+  const invoice =
+    type === "ADVANCE"
+      ? null
+      : await tx.invoice.findFirst({ where: { orderId: order.id, status: "ISSUED" }, select: { id: true, invoiceNo: true, total: true } });
+  const m = await moneyOf(tx, order.id);
+  const amount = toPaise(input.amount);
+  const paidToDate = m.received - m.refunded + (type === "REFUND" ? -amount : amount);
+
   const payment = await tx.payment.create({
     data: {
       receiptNo,
@@ -42,6 +53,13 @@ async function insertPayment(tx: Tx, actor: Actor, order: { id: number; customer
       reference: input.reference,
       notes: input.notes,
       receivedById: actor.id,
+      customerName: customer.name,
+      customerPhone: customer.phone,
+      invoiceId: invoice?.id ?? null,
+      invoiceNo: invoice?.invoiceNo ?? null,
+      invoiceTotal: invoice ? invoice.total : null,
+      paidToDate: fromPaise(paidToDate),
+      balanceAfter: invoice ? fromPaise(toPaise(invoice.total) - paidToDate) : null,
     },
   });
   await writeAudit(tx, {

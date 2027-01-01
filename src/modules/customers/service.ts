@@ -38,7 +38,7 @@ export class DuplicatePhoneError extends DomainError {
   }
 }
 
-const AUDITED_FIELDS = ["name", "phone", "altPhone", "address", "idProofType", "idProofNumber", "notes"] as const;
+const AUDITED_FIELDS = ["name", "nameMl", "work", "phone", "altPhone", "address", "idProofType", "idProofNumber", "notes"] as const;
 
 export async function createCustomer(actor: Actor, input: CustomerInput, opts: { confirmDuplicate?: boolean } = {}) {
   return withTx(async (tx) => {

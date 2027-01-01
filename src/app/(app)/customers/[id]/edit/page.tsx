@@ -19,6 +19,8 @@ export default async function EditCustomerPage({ params }: PageProps<"/customers
         defaults={{
           id: c.id,
           name: c.name,
+          nameMl: c.nameMl ?? "",
+          work: c.work ?? "",
           phone: c.phone,
           altPhone: c.altPhone ?? "",
           address: c.address ?? "",

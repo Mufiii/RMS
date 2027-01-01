@@ -116,7 +116,7 @@ describe("dashboard", () => {
     // Payments are never backdated by the app (and can't be edited), so older ones are inserted as they would have been entered then.
     const old = (receiptNo: string, date: string, amount: string) =>
       db.payment.create({
-        data: { receiptNo, orderId: o.id, customerId: ravi, type: "ADVANCE", mode: "CASH", amount, paymentDate: toDbDate(date), receivedById: admin.id },
+        data: { receiptNo, orderId: o.id, customerId: ravi, type: "ADVANCE", mode: "CASH", amount, paymentDate: toDbDate(date), receivedById: admin.id, customerName: "Ravi", customerPhone: "9000000000", paidToDate: amount },
       });
     await old("OLD-1", monthsBack(today, 2), "300");
     await old("OLD-2", addDays(monthsBack(today, 5), -1), "200"); // just before the 6-month window
@@ -156,7 +156,7 @@ describe("monthToDate", () => {
   it("net collected this month vs the same number of days last month", async () => {
     const o = await order(ravi, 0, [{ productId: props.id, quantity: 1 }]);
     await db.payment.create({
-      data: { receiptNo: "MTD-OLD", orderId: o.id, customerId: ravi, type: "ADVANCE", mode: "CASH", amount: "100", paymentDate: toDbDate(monthsBack(today, 1)), receivedById: admin.id },
+      data: { receiptNo: "MTD-OLD", orderId: o.id, customerId: ravi, type: "ADVANCE", mode: "CASH", amount: "100", paymentDate: toDbDate(monthsBack(today, 1)), receivedById: admin.id, customerName: "Ravi", customerPhone: "9000000000", paidToDate: "100" },
     });
     await pay(o.id, "300");
     const m = await monthToDate(today);

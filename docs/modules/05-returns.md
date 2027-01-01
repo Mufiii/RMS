@@ -6,7 +6,7 @@ Status: **built 2026-11-06**, awaiting demo sign-off.
 
 | Part | Who | What |
 |---|---|---|
-| **Record return** | admin, staff | One box per item still out. For counted items, type how many came back **Good / Damaged / Lost**. For a serial unit, choose Not returned / Good / Damaged / Lost. Damaged or lost pieces show a **charge (₹)** and a **note** field. "All back in good condition" fills everything in one tap. Admins also get a **Return date** (backdating) |
+| **Record return** (popup) | admin, staff | Opened by the top bar's **Record return** button or the orders list shortcut (the URL ends in `#return`). Each item still out has a − / + quantity (also typeable), with **Return all** to fill everything. Pieces count as good unless **Report damaged or lost items** is ticked; then counted items take a **Damaged** and **Lost** number and a serial unit offers Good / Damaged / Lost, each with a **charge (₹)** and **note**. Shows items returning, items remaining out and the order's rental total so far. Admins also get a **Return date** (backdating) |
 | **Returns** history | everyone | Every return: date, who received it, each piece with its condition, days, **rent** and charge, notes. Voided returns are struck through with who and why |
 | **Void a return** | admin | Pick the return, give a reason |
 | Banner | | "Everything on this order has been returned" once nothing is out. The final invoice is generated from here (Step 6) |

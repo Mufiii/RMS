@@ -88,6 +88,8 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
           </CardHeader>
           <CardContent>
             <dl className="divide-y">
+              {row(t("nameMl"), c.nameMl && <span lang="ml">{c.nameMl}</span>)}
+              {row(t("work"), c.work)}
               {row(t("phone"), formatPhone(c.phone))}
               {row(t("altPhone"), c.altPhone && formatPhone(c.altPhone))}
               {row(t("address"), c.address)}

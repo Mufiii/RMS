@@ -67,6 +67,13 @@ export function formatDateTime(d: Date): string {
   return `${get("day")}-${get("month")}-${get("year")} ${get("hour")}:${get("minute")}`;
 }
 
+/** Clock time in the business time zone, "05:00 PM", for printed slips. */
+export function formatTime(d: Date): string {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: BUSINESS_TZ, hour: "2-digit", minute: "2-digit", hour12: true }).formatToParts(d);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  return `${get("hour")}:${get("minute")} ${get("dayPeriod").toUpperCase()}`;
+}
+
 /** Calendar arithmetic on business dates: addDays("2026-11-30", 1) = "2026-12-01". */
 export function addDays(iso: string, n: number): string {
   const d = toDbDate(iso);

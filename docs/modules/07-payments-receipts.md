@@ -14,7 +14,7 @@ Status: **released in v0.7.0** (2026-11-07).
 | **Invoice page** | everyone | **Print** / **PDF** buttons. Received, refunded and balance against the live invoice |
 | **Customer page → Outstanding balance** | everyone | **Billed, still due** (final invoices), **open orders so far** (rent to today − advances), **paid in excess** (refundable), with a line per order |
 | **Payments** (menu) | admin, staff | One day's collections (today by default, any past day can be picked): totals in and out per mode, the net, and every receipt and refund with customer and order |
-| **Print slips** `/print/invoice/[id]`, `/print/statement/[orderId]`, `/print/receipt/[id]` | as above | Thermal roll slips (80 mm, or 58 mm from Settings), **bilingual labels** (Malayalam + English) whatever the screen language, the business header from Settings, terms, and a "CANCELLED" / "VOID" banner when relevant. The invoice prints from its snapshot |
+| **Print slips** `/print/invoice/[id]`, `/print/statement/[orderId]`, `/print/receipt/[id]` | as above | Thermal roll slips (80 mm, or 58 mm from Settings), **Malayalam labels** whatever the screen language, the owner's bill design (black title bar, items table, balance box, payment details), the business header from Settings, terms, and a "CANCELLED" / "VOID" banner when relevant. The invoice prints from its snapshot |
 | **PDF** `/api/pdf/{invoice,statement,receipt}/[id]` | as above | The same slip as a PDF, sized to the roll and as long as the content, for sharing on WhatsApp |
 
 ## Rules
@@ -48,5 +48,5 @@ Table `payments` as in docs/03. CHECKs: amount > 0; void fields; cheques carry a
 ## Tests
 
 - Vitest (+15): advances unlimited, dated today, numbered; payment ≤ balance and nothing-due; cancelled order; concurrent payments; input rules; refunds only after the invoice and ≤ excess, own series; void frees the balance; void-refund-first rule (incl. partial cases); order cancel blocked by payments; payments across invoice cancel/reissue; advance after re-open; DB backstops; customer outstanding across orders.
-- Playwright (+7, `takings.spec.ts`): advance → statement balance → bilingual receipt; over-balance and cheque-number errors, UPI payment → fully paid; admin void → reissue with discount → refund limits → refund; day's collections per mode; customer outstanding; bilingual invoice and statement slips and a real PDF download; signed-out PDF refused.
+- Playwright (+7, `takings.spec.ts`): advance → statement balance → Malayalam receipt; over-balance and cheque-number errors, UPI payment → fully paid; admin void → reissue with discount → refund limits → refund; day's collections per mode; customer outstanding; Malayalam invoice and statement slips and a real PDF download; signed-out PDF refused.
 - Dev-mode smoke (fresh cache, test DB): every new page, an advance, a statement PDF; no errors or reloads.

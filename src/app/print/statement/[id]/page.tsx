@@ -1,12 +1,11 @@
 import { notFound } from "next/navigation";
-import { businessToday, formatDate } from "@/lib/dates";
+import { businessToday, formatDate, formatTime } from "@/lib/dates";
 import { formatINR } from "@/lib/money";
 import { requirePagePermission } from "@/modules/auth/session";
-import { formatPhone } from "@/modules/customers/phone";
 import { buildStatement } from "@/modules/invoices/statement";
 import { getOrder } from "@/modules/orders/queries";
 import { orderPayments, sumPayments } from "@/modules/payments/queries";
-import { L, Row, Slip } from "../../slip";
+import { Due, ItemRows, Items, L, Payments, Slip, Total, Totals, itemName } from "../../slip";
 
 export const metadata = { title: "Statement" };
 
@@ -19,80 +18,82 @@ export default async function PrintStatement({ params }: PageProps<"/print/state
   if (!order) notFound();
   const today = businessToday();
   const s = buildStatement(order, today);
-  const money = sumPayments(await orderPayments(id));
-  const name = (p: { name: string; nameMl: string | null }, serial: string | null) =>
-    `${p.nameMl ? `${p.nameMl} / ${p.name}` : p.name}${serial ? ` ${serial}` : ""}`;
+  const payments = await orderPayments(id);
+  const money = sumPayments(payments);
 
   return (
-    <Slip title="statement">
-      <Row k="order">{order.orderNo}</Row>
-      <Row k="asOf">{formatDate(today)}</Row>
-      <Row k="customer">{order.customer.name}</Row>
-      <Row k="phone">{formatPhone(order.customer.phone)}</Row>
-      {order.siteAddress && <Row k="site">{order.siteAddress}</Row>}
-      {s.out.length > 0 && (
-        <>
-          <hr />
-          <div className="name">
-            <L k="stillOut" />
-          </div>
-          {s.out.map((o) => (
-            <div key={o.id} className="item">
-              <div className="name">{name(o.product, o.serialNo)}</div>
-              <div className="muted">
-                <L k="issued" /> {formatDate(o.issueDate)}
-              </div>
-              <div className="row">
-                <span>
-                  {o.qtyOutstanding} × {formatINR(o.ratePaise)} × {o.daysSoFar} <L k="days" />
-                </span>
-                <span className="value">{formatINR(o.accrued)}</span>
-              </div>
-            </div>
-          ))}
-        </>
-      )}
-      {s.returned.length > 0 && (
-        <>
-          <hr />
-          <div className="name">
-            <L k="returned" />
-          </div>
-          {s.returned.map((r) => (
-            <div key={r.id} className="item">
-              <div className="name">{name(r.product, r.serialNo)}</div>
-              <div className="muted">
-                {formatDate(r.issueDate)} → {formatDate(r.returnDate)}
-              </div>
-              <div className="row">
-                <span>
-                  {r.quantity} · {r.days} <L k="days" />
-                </span>
-                <span className="value">{formatINR(r.rent)}</span>
-              </div>
-              {r.damage > 0 && (
-                <div className="row">
-                  <span>
-                    <L k="charge" />
-                  </span>
-                  <span className="value">{formatINR(r.damage)}</span>
-                </div>
-              )}
-            </div>
-          ))}
-        </>
-      )}
-      <hr />
-      <Row k="rentSoFar">{formatINR(s.returnedRent + s.accruedRent)}</Row>
-      {s.damageTotal > 0 && <Row k="damage">{formatINR(s.damageTotal)}</Row>}
-      <Row k="total" strong>
-        {formatINR(s.total)}
-      </Row>
-      <Row k="received">{formatINR(money.received)}</Row>
-      {money.refunded > 0 && <Row k="refunded">{formatINR(money.refunded)}</Row>}
-      <Row k="balance" strong>
-        {formatINR(s.total - money.received + money.refunded)}
-      </Row>
+    <Slip
+      title="statement"
+      party={{
+        name: order.customer.name,
+        phone: order.customer.phone,
+        address: order.customer.address,
+        site: order.siteAddress,
+      }}
+      left={[["orderNo", order.orderNo]]}
+      right={[
+        ["asOf", formatDate(today)],
+        ["time", formatTime(new Date())],
+      ]}
+    >
+      <Items>
+        {s.out.length > 0 && (
+          <>
+            <tr className="group">
+              <td colSpan={4}>
+                <L k="stillOut" />
+              </td>
+            </tr>
+            {s.out.map((o) => (
+              <ItemRows
+                key={o.id}
+                name={itemName(o.product, o.serialNo, o.qtyOutstanding)}
+                days={o.daysSoFar}
+                rate={o.ratePaise}
+                amount={o.accrued}
+                dates={
+                  <>
+                    <L k="issued" /> {formatDate(o.issueDate)}
+                  </>
+                }
+              />
+            ))}
+          </>
+        )}
+        {s.returned.length > 0 && (
+          <>
+            <tr className="group">
+              <td colSpan={4}>
+                <L k="returned" />
+              </td>
+            </tr>
+            {s.returned.map((r) => (
+              <ItemRows
+                key={r.id}
+                name={itemName(r.product, r.serialNo, r.quantity)}
+                days={r.days}
+                rate={r.ratePaise}
+                amount={r.rent}
+                dates={`${formatDate(r.issueDate)} → ${formatDate(r.returnDate)}`}
+                damage={r.damage}
+              />
+            ))}
+          </>
+        )}
+      </Items>
+      <Totals>
+        {s.damageTotal > 0 && (
+          <>
+            <Total k="rentSoFar">{formatINR(s.returnedRent + s.accruedRent)}</Total>
+            <Total k="damage">{formatINR(s.damageTotal)}</Total>
+          </>
+        )}
+        <Total k="total">{formatINR(s.total)}</Total>
+        <Total k="paid">{formatINR(money.received)}</Total>
+        {money.refunded > 0 && <Total k="refunded">{formatINR(money.refunded)}</Total>}
+      </Totals>
+      <Due k="balance">{formatINR(s.total - money.received + money.refunded)}</Due>
+      <Payments rows={payments} />
     </Slip>
   );
 }

@@ -28,9 +28,8 @@ async function openOrder(page: Page, no: string) {
 test("the running statement shows rent so far, with rent on items still out counted to today", async ({ page }) => {
   await asStaff(page);
   await openOrder(page, "1");
-  // Each item still out shows its rent counted to today.
-  const s = page.getByTestId("items-out");
-  await expect(s.locator("li").filter({ hasText: "Steel prop 3 m" })).toContainText("Out: 16");
+  const s = page.getByTestId("statement");
+  await expect(s).toContainText("Steel prop 3 m × 16");
   await expect(s).toContainText("16 × ₹10.00 × 1 day = ₹160.00");
   await expect(s).toContainText("1 × ₹1,500.00 × 1 day = ₹1,500.00");
   await expect(page.getByTestId("statement-totals")).toContainText("Total so far₹1,700.00"); // 160 + 1500 + 40 returned
@@ -55,7 +54,7 @@ test("staff generate the final invoice (no discount for staff); the order closes
   await page.getByRole("link", { name: /ORD-0002$/ }).click();
   await expect(page.getByTestId("closed-notice")).toContainText("Closed with final invoice INV/");
   await expect(page.getByTestId("closed-notice")).toContainText("₹300.00");
-  await expect(page.getByRole("button", { name: "Record return" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Record return" })).toHaveCount(0);
 });
 
 test("admin cancels and reissues with a discount: new number, old one kept as cancelled", async ({ page }) => {

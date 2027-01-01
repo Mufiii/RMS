@@ -168,7 +168,7 @@ describe("with other modules", () => {
 describe("database backstops", () => {
   it("amount > 0, cheques carry a number, payments are never edited or deleted", async () => {
     const p = await pay("100");
-    const base = { receiptNo: "X/1", orderId, customerId, type: "ADVANCE" as const, mode: "CASH" as const, paymentDate: p.paymentDate, receivedById: staff.id };
+    const base = { receiptNo: "X/1", orderId, customerId, type: "ADVANCE" as const, mode: "CASH" as const, paymentDate: p.paymentDate, receivedById: staff.id, customerName: "Test", customerPhone: "9000000000", paidToDate: "10" };
     await expect(db.payment.create({ data: { ...base, amount: "0" } })).rejects.toThrow();
     await expect(db.payment.create({ data: { ...base, mode: "CHEQUE", amount: "10" } })).rejects.toThrow();
     await expect(db.payment.update({ where: { id: p.id }, data: { amount: "1" } })).rejects.toThrow();
