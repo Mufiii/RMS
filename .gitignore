@@ -17,3 +17,6 @@ next-env.d.ts
 
 # Impeccable design-check screenshots (local only)
 /.impeccable/review/
+
+# Local Claude Code settings and worktrees
+/.claude/

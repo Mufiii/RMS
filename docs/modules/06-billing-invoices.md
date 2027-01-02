@@ -1,5 +1,7 @@
 # Module: Billing engine & invoices (Step 6)
 
+> **Changed 2027-01-01.** The invoice screens, slip and PDF were removed. The service still writes an invoice row as the internal record of final charges: automatically on the last return (or on voiding the last line still out). Admins change the discount from the order's Corrections card. See docs/01.
+
 Status: **released in v0.6.0** (2026-11-07).
 
 ## Screens

@@ -4,13 +4,12 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { errorState, formValues, zodFieldErrors, type FormState } from "@/lib/action";
 import { requireActionPermission } from "@/modules/auth/session";
-import { cancelInvoiceSchema, createInvoiceSchema } from "./schema";
+import { createInvoiceSchema, discountSchema } from "./schema";
 import { cancelInvoice, createInvoice } from "./service";
 
 function refresh(orderId: number) {
   revalidatePath("/orders");
   revalidatePath(`/orders/${orderId}`);
-  revalidatePath("/invoices", "layout");
   revalidatePath("/customers", "layout");
 }
 
@@ -27,26 +26,22 @@ export async function createInvoiceAction(_prev: FormState, formData: FormData):
     return errorState(e, values);
   }
   refresh(invoice.orderId);
-  redirect(`/invoices/${invoice.id}?saved=created`);
+  redirect(`/orders/${invoice.orderId}?saved=settled`);
 }
 
-export async function cancelInvoiceAction(_prev: FormState, formData: FormData): Promise<FormState> {
+/** Admin discount on finalized charges: they are cancelled and redone with it (both kept on record). */
+export async function discountAction(_prev: FormState, formData: FormData): Promise<FormState> {
   const values = formValues(formData);
-  let result: { orderId: number; reissuedId: number | null };
+  let orderId: number;
   try {
-    const actor = await requireActionPermission("record.cancel");
-    const parsed = cancelInvoiceSchema.safeParse(Object.fromEntries(formData));
+    const actor = await requireActionPermission("invoice.discount");
+    const parsed = discountSchema.safeParse(Object.fromEntries(formData));
     if (!parsed.success) return { ok: false, fieldErrors: await zodFieldErrors(parsed.error), values };
-    const { invoiceId, reason, mode, discount, discountReason } = parsed.data;
-    const { orderId, reissued } = await cancelInvoice(actor, {
-      invoiceId,
-      reason,
-      reissue: mode === "reissue" ? { amount: discount, reason: discountReason } : null,
-    });
-    result = { orderId, reissuedId: reissued?.id ?? null };
+    const { invoiceId, reason, discount } = parsed.data;
+    ({ orderId } = await cancelInvoice(actor, { invoiceId, reason, reissue: { amount: discount, reason } }));
   } catch (e) {
     return errorState(e, values);
   }
-  refresh(result.orderId);
-  redirect(result.reissuedId ? `/invoices/${result.reissuedId}?saved=reissued` : `/orders/${result.orderId}?saved=invoiceCancelled`);
+  refresh(orderId);
+  redirect(`/orders/${orderId}?saved=discount`);
 }

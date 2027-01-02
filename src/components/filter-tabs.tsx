@@ -6,23 +6,33 @@ export function FilterTabs({
   label,
   tabs,
   className,
+  variant = "segmented",
 }: {
   label: string;
   tabs: { key: string; label: string; href: string; active: boolean; count?: number }[];
   className?: string;
+  /** "underline" sits flat inside a card, above a table. */
+  variant?: "segmented" | "underline";
 }) {
+  const underline = variant === "underline";
   return (
-    <nav aria-label={label} className={cn("inline-flex w-fit max-w-full flex-wrap gap-1 rounded-lg bg-muted p-1 text-sm", className)}>
+    <nav
+      aria-label={label}
+      className={cn("inline-flex w-fit max-w-full flex-wrap text-sm", underline ? "gap-5" : "gap-1 rounded-lg bg-muted p-1", className)}
+    >
       {tabs.map((t) => (
         <Link
           key={t.key}
           href={t.href}
           aria-current={t.active ? "page" : undefined}
           className={cn(
-            "inline-flex min-h-8 items-center gap-1.5 rounded-md px-3 py-1 font-medium transition-colors duration-150",
+            "inline-flex min-h-8 items-center gap-1.5 font-medium transition-colors duration-150",
+            underline ? "border-b-2 py-2" : "rounded-md px-3 py-1",
             t.active
-              ? "bg-card text-primary shadow-[0_1px_2px_oklch(0.2_0.02_262/0.12)]"
-              : "text-muted-foreground hover:text-foreground",
+              ? underline
+                ? "border-primary text-primary"
+                : "bg-card text-primary shadow-[0_1px_2px_oklch(0.2_0.02_262/0.12)]"
+              : cn("text-muted-foreground hover:text-foreground", underline && "border-transparent"),
           )}
         >
           {t.label}

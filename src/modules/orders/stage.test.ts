@@ -4,22 +4,22 @@ import { orderStage } from "./stage";
 describe("orderStage", () => {
   const open = { status: "OPEN" as const, balance: 0 };
 
-  it("open orders: out, part returned, ready to bill", () => {
-    expect(orderStage({ ...open, total: 10, out: 10 })).toBe("out");
-    expect(orderStage({ ...open, total: 10, out: 7 })).toBe("partReturned");
-    expect(orderStage({ ...open, total: 10, out: 0 })).toBe("readyToBill");
+  it("with equipment outstanding: active, then partially returned, whatever the money says", () => {
+    expect(orderStage({ ...open, total: 10, out: 10 })).toBe("active");
+    expect(orderStage({ ...open, total: 10, out: 7 })).toBe("partiallyReturned");
+    expect(orderStage({ ...open, total: 10, out: 7, balance: -5_000 })).toBe("partiallyReturned");
   });
 
-  it("an open order with nothing on it is empty: not out, not ready to bill", () => {
-    expect(orderStage({ ...open, total: 0, out: 0 })).toBe("empty");
-    expect(orderStage({ ...open, total: 0, out: 0, balance: -5_000 })).toBe("empty"); // an advance on it doesn't change that
+  it("an order with nothing on it is active, never completed", () => {
+    expect(orderStage({ ...open, total: 0, out: 0 })).toBe("active");
+    expect(orderStage({ ...open, total: 0, out: 0, balance: -5_000 })).toBe("active");
   });
 
-  it("invoiced orders follow the balance: owes, settled, excess held", () => {
-    const closed = { status: "CLOSED" as const, total: 4, out: 0 };
-    expect(orderStage({ ...closed, balance: 25_000 })).toBe("unpaid");
-    expect(orderStage({ ...closed, balance: 0 })).toBe("paid");
-    expect(orderStage({ ...closed, balance: -10_000 })).toBe("refundDue");
+  it("everything accounted for: completed only when the balance is settled", () => {
+    const back = { status: "CLOSED" as const, total: 4, out: 0 };
+    expect(orderStage({ ...back, balance: 25_000 })).toBe("paymentDue");
+    expect(orderStage({ ...back, balance: -10_000 })).toBe("paymentDue"); // a refund is still owed
+    expect(orderStage({ ...back, balance: 0 })).toBe("completed");
   });
 
   it("cancelled wins over everything", () => {

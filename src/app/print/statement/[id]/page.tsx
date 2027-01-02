@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
 import { businessToday, formatDate, formatTime } from "@/lib/dates";
-import { formatINR } from "@/lib/money";
+import { formatINR, toPaise } from "@/lib/money";
 import { requirePagePermission } from "@/modules/auth/session";
+import { orderInvoices } from "@/modules/invoices/queries";
 import { buildStatement } from "@/modules/invoices/statement";
 import { getOrder } from "@/modules/orders/queries";
 import { orderPayments, sumPayments } from "@/modules/payments/queries";
@@ -20,6 +21,10 @@ export default async function PrintStatement({ params }: PageProps<"/print/state
   const s = buildStatement(order, today);
   const payments = await orderPayments(id);
   const money = sumPayments(payments);
+  // Once settled, the final charges (with any discount) replace the running total.
+  const bill = (await orderInvoices(id)).find((i) => i.status === "ISSUED");
+  const total = bill ? toPaise(bill.total) : s.total;
+  const discount = bill ? toPaise(bill.discountAmount) : 0;
 
   return (
     <Slip
@@ -88,11 +93,12 @@ export default async function PrintStatement({ params }: PageProps<"/print/state
             <Total k="damage">{formatINR(s.damageTotal)}</Total>
           </>
         )}
-        <Total k="total">{formatINR(s.total)}</Total>
+        {discount > 0 && <Total k="discount">− {formatINR(discount)}</Total>}
+        <Total k="total">{formatINR(total)}</Total>
         <Total k="paid">{formatINR(money.received)}</Total>
         {money.refunded > 0 && <Total k="refunded">{formatINR(money.refunded)}</Total>}
       </Totals>
-      <Due k="balance">{formatINR(s.total - money.received + money.refunded)}</Due>
+      <Due k="balance">{formatINR(total - money.received + money.refunded)}</Due>
       <Payments rows={payments} />
     </Slip>
   );

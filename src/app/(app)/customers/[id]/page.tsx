@@ -16,7 +16,7 @@ import { requirePagePermission } from "@/modules/auth/session";
 import { formatPhone } from "@/modules/customers/phone";
 import { customerAuditTrail, getCustomer } from "@/modules/customers/queries";
 import { customerItemsOut, customerOrders } from "@/modules/orders/queries";
-import { OrderStatusBadge } from "../../orders/status-badge";
+import { OrderStageBadge } from "../../orders/status-badge";
 import { ToggleCustomerForm } from "./toggle-form";
 
 export default async function CustomerPage({ params, searchParams }: PageProps<"/customers/[id]">) {
@@ -143,7 +143,6 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
                         <li key={r.id} className="flex justify-between gap-3">
                           <Link href={`/orders/${r.id}`} className="underline-offset-4 hover:underline">
                             {r.orderNo}
-                            {r.invoice && ` · ${r.invoice.invoiceNo}`}
                           </Link>
                           <span className="tabular-nums">{formatINR(r.balance)}</span>
                         </li>
@@ -189,7 +188,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
                       <span className="flex items-center gap-2 text-muted-foreground">
                         {formatDate(fromDbDate(o.openedOn))}
                         {o.status === "OPEN" && <span>· {to("piecesOut", { count: o.piecesOut })}</span>}
-                        <OrderStatusBadge status={o.status} label={to(`statusName.${o.status}`)} />
+                        <OrderStageBadge stage={o.stage} label={to(`stage.${o.stage}`)} />
                       </span>
                     </li>
                   ))}

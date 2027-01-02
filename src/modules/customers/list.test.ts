@@ -3,7 +3,6 @@ import { db } from "@/lib/db";
 import { addDays, businessToday } from "@/lib/dates";
 import { makeUser, resetDb } from "../../../tests/db";
 import { newProductSchema } from "@/modules/inventory/schema";
-import { createInvoice } from "@/modules/invoices/service";
 import { cancelOrder, createOrder, type Actor, voidIssueLine } from "@/modules/orders/service";
 import { moneySchema } from "@/modules/payments/schema";
 import { recordPayment } from "@/modules/payments/service";
@@ -40,7 +39,6 @@ beforeEach(async () => {
   const o1 = await order(ravi, 9, 10);
   const l1 = await db.issueLine.findFirstOrThrow({ where: { orderId: o1.id } });
   await recordReturn(admin, { orderId: o1.id, date: addDays(today, -5), notes: null, entries: [returnEntrySchema.parse({ issueLineId: l1.id, good: 10 })] });
-  await createInvoice(admin, { orderId: o1.id, discount: null, discountReason: null });
   await recordPayment(admin, moneySchema.parse({ orderId: o1.id, amount: "150", mode: "CASH" }));
   // Anu: one open order (running rent is not "outstanding") and one cancelled order (not a rental).
   await order(anu, 3, 2);

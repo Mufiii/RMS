@@ -16,6 +16,7 @@ export async function presenter() {
     /** Codes in enum columns ("open", "cash") and the totals label get translated; names never do. */
     text: (key: string, v: Cell, isTotals = false): Cell => {
       if (isTotals && v === "total") return t("total");
+      if (key === "product" && v === "discounts_line") return t("discountsLine");
       if (typeof v === "string" && ENUM_COLUMNS.has(key) && t.has(`value.${v}`)) return t(`value.${v}`);
       return v;
     },

@@ -28,6 +28,11 @@ const ret = (date: string, entries: Record<string, unknown>[]) =>
   recordReturn(admin, { orderId, date, notes: null, entries: entries.map((e) => returnEntrySchema.parse(e)) });
 const invoice = (actor: Actor, discount: string | null = null, discountReason: string | null = null, id = orderId) =>
   createInvoice(actor, { orderId: id, discount, discountReason });
+/** The charges the last return finalized. */
+const live = () => db.invoice.findFirstOrThrow({ where: { orderId, status: "ISSUED" } });
+/** What the admin discount form does: redo the finalized charges with the discount. */
+const discountAs = async (actor: Actor, amount: string, reason: string | null) =>
+  (await cancelInvoice(actor, { invoiceId: (await live()).id, reason: reason ?? "No reason", reissue: { amount, reason } })).reissued!;
 const orderStatus = async (id = orderId) => (await db.rentalOrder.findUniqueOrThrow({ where: { id } })).status;
 const actions = async () => (await db.auditLog.findMany({ where: { entity: "order", entityId: String(orderId) }, orderBy: { id: "asc" } })).map((a) => a.action);
 
@@ -67,10 +72,10 @@ beforeEach(async () => {
   genLines = [lines[1].id, lines[2].id];
 });
 
-describe("createInvoice", () => {
-  it("staff generate the final invoice: one snapshot line per returned batch, exact totals, order closed", async () => {
+describe("finalizing charges", () => {
+  it("the last return finalizes by itself: one snapshot line per returned batch, exact totals", async () => {
     await returnEverything();
-    const inv = await invoice(staff);
+    const inv = await live();
     expect(inv.invoiceNo).toBe(`INV/${FY}/0001`);
     const full = await db.invoice.findUniqueOrThrow({ where: { id: inv.id }, include: { lines: { orderBy: { sortOrder: "asc" } } } });
     expect(full.lines.map((l) => [l.productName, l.serialNo, l.quantity, l.days, l.condition, l.rentAmount.toFixed(2), l.damageAmount.toFixed(2)])).toEqual([
@@ -84,86 +89,78 @@ describe("createInvoice", () => {
     expect([full.customerName, full.customerPhone, full.customerAddress, full.siteAddress, full.orderNo]).toEqual(["Ravi", "9847012345", "Thrissur", "Site A", "ORD-0001"]);
     expect(await orderStatus()).toBe("CLOSED");
     expect(await actions()).toContain("INVOICE_CREATE");
-  });
-
-  it("the invoice equals the running statement once everything is back", async () => {
-    await returnEverything();
     const s = buildStatement((await getOrder(orderId))!, businessToday());
-    const inv = await invoice(staff);
     expect(Number(inv.total.toFixed(2)) * 100).toBe(s.total);
   });
 
-  it("is refused while pieces are still out, or with nothing to bill", async () => {
+  it("nothing is finalized while pieces are still out", async () => {
     await ret("2026-11-03", [{ issueLineId: propLine, good: 4 }]);
+    expect(await db.invoice.count()).toBe(0);
+    expect(await orderStatus()).toBe("OPEN");
     expect(await code(invoice(staff))).toBe("invoices.itemsStillOut");
-    // An order whose lines were all voided has nothing to bill (it is cancelled instead).
+  });
+
+  it("voiding the only piece still out finalizes the rest", async () => {
+    await ret("2026-11-03", [{ issueLineId: propLine, good: 10 }]);
+    await ret("2026-11-04", [{ issueLineId: genLines[0], good: 1 }]);
+    await voidIssueLine(admin, { lineId: genLines[1], reason: "Never left the shop" });
+    expect((await live()).total.toFixed(2)).toBe("6240.00"); // 10 × 8 × 3 + 1500 × 4
+    expect(await orderStatus()).toBe("CLOSED");
+  });
+
+  it("an order with every line voided has nothing to charge", async () => {
     const o2 = await createOrder(admin, { customerId, siteAddress: null, notes: null, date: null, lines: [{ productId: props.id, quantity: 1 }] });
     const l2 = await db.issueLine.findFirstOrThrow({ where: { orderId: o2.id } });
     await voidIssueLine(admin, { lineId: l2.id, reason: "Wrong entry" });
     expect(await code(invoice(staff, null, null, o2.id))).toBe("invoices.nothingToBill");
     await cancelOrder(admin, { orderId: o2.id, reason: "Entered by mistake" });
-    expect(await code(invoice(staff, null, null, o2.id))).toBe("orders.notOpen");
     expect(await db.invoice.count()).toBe(0);
   });
 
-  it("only one live invoice per order", async () => {
+  it("charges are finalized once: one live record and no gap in numbering", async () => {
     await returnEverything();
-    await invoice(staff);
     expect(await code(invoice(staff))).toBe("orders.notOpen");
-    // DB backstop: a second ISSUED invoice for the order is rejected by the partial unique index.
-    const first = await db.invoice.findFirstOrThrow();
-    const { id: _id, createdAt: _c, ...copy } = first;
-    await expect(db.invoice.create({ data: { ...copy, invoiceNo: "X/1" } })).rejects.toThrow();
-  });
-
-  it("concurrent clicks produce exactly one invoice and no gap in numbering", async () => {
-    await returnEverything();
-    const results = await Promise.all(Array.from({ length: 4 }, () => code(invoice(staff))));
-    expect(results.filter((r) => r === "ok")).toHaveLength(1);
     expect((await db.invoice.findMany()).map((i) => i.invoiceNo)).toEqual([`INV/${FY}/0001`]);
-    const seq = await db.numberSequence.findUniqueOrThrow({ where: { docType_fiscalYear: { docType: "INVOICE", fiscalYear: FY } } });
-    expect(seq.nextValue).toBe(2);
+    const { id: _id, createdAt: _c, ...copy } = await live();
+    await expect(db.invoice.create({ data: { ...copy, invoiceNo: "X/1" } })).rejects.toThrow(); // partial unique index
   });
 
-  it("uses the invoice prefix from Settings", async () => {
+  it("uses the prefix from Settings", async () => {
     await db.settings.update({ where: { id: 1 }, data: { invoicePrefix: "SKM" } });
     await returnEverything();
-    expect((await invoice(staff)).invoiceNo).toBe(`SKM/${FY}/0001`);
+    expect((await live()).invoiceNo).toBe(`SKM/${FY}/0001`);
   });
 });
 
 describe("discounts", () => {
   beforeEach(returnEverything);
 
-  it("staff can't give one", async () => {
-    expect(await code(invoice(staff, "100", "Regular customer"))).toBe("invoices.discountForbidden");
-    expect(await orderStatus()).toBe("OPEN");
+  it("staff can't give one, and the finalized charges stay as they were", async () => {
+    expect(await code(discountAs(staff, "100", "Regular customer"))).toBe("invoices.discountForbidden");
+    expect((await live()).total.toFixed(2)).toBe("15736.00");
   });
 
   it("admins give a fixed amount with a mandatory reason, audited", async () => {
-    expect(await code(invoice(admin, "736"))).toBe("invoices.discountReasonRequired");
-    const inv = await invoice(admin, "736", "Regular customer");
+    expect(await code(discountAs(admin, "736", null))).toBe("invoices.discountReasonRequired");
+    const inv = await discountAs(admin, "736", "Regular customer");
     expect([inv.discountAmount.toFixed(2), inv.total.toFixed(2), inv.discountReason]).toEqual(["736.00", "15000.00", "Regular customer"]);
+    expect(await orderStatus()).toBe("CLOSED");
     const audit = await db.auditLog.findFirstOrThrow({ where: { action: "INVOICE_DISCOUNT" } });
-    expect(audit.reason).toBe("Regular customer");
     expect(audit.summary).toMatchObject({ discount: "736.00", before: "15736.00", after: "15000.00" });
   });
 
-  it("can waive the whole amount but never more", async () => {
-    expect(await code(invoice(admin, "15736.01", "Too much"))).toBe("invoices.discountTooLarge");
-    expect((await invoice(admin, "15736", "Waived")).total.toFixed(2)).toBe("0.00");
-  });
-
-  it("a zero discount needs no reason", async () => {
-    expect((await invoice(staff, "0")).discountAmount.toFixed(2)).toBe("0.00");
+  it("can waive the whole amount but never more; a failed change rolls back", async () => {
+    expect(await code(discountAs(admin, "15736.01", "Too much"))).toBe("invoices.discountTooLarge");
+    expect((await live()).total.toFixed(2)).toBe("15736.00");
+    expect((await discountAs(admin, "15736", "Waived")).total.toFixed(2)).toBe("0.00");
   });
 });
 
 describe("snapshot", () => {
   beforeEach(returnEverything);
 
-  it("later changes to the customer, product or rates never change an issued invoice", async () => {
-    const inv = await invoice(staff);
+  it("later changes to the customer, product or rates never change finalized charges", async () => {
+    const inv = await live();
     await updateCustomer(staff, customerId, customerSchema.parse({ name: "Ravi K", phone: "9847099999" }));
     await db.product.update({ where: { id: props.id }, data: { name: "Steel prop", dailyRate: "20" } });
     const again = await db.invoice.findUniqueOrThrow({ where: { id: inv.id }, include: { lines: true } });
@@ -172,18 +169,18 @@ describe("snapshot", () => {
     expect(again.total.toFixed(2)).toBe("15736.00");
   });
 
-  it("the database refuses edits: lines are immutable, an invoice can only be cancelled", async () => {
-    const inv = await invoice(staff);
+  it("the database refuses edits: lines are immutable, a record can only be cancelled", async () => {
+    const inv = await live();
     const line = await db.invoiceLine.findFirstOrThrow({ where: { invoiceId: inv.id } });
     await expect(db.invoiceLine.update({ where: { id: line.id }, data: { quantity: 99 } })).rejects.toThrow();
     await expect(db.invoiceLine.delete({ where: { id: line.id } })).rejects.toThrow();
     await expect(db.invoice.update({ where: { id: inv.id }, data: { total: "1.00" } })).rejects.toThrow();
     await expect(db.invoice.delete({ where: { id: inv.id } })).rejects.toThrow();
   });
+});
 
-  it("the database checks the invoice arithmetic", async () => {
-    const inv = await db.invoice.findFirst();
-    expect(inv).toBeNull();
+describe("database arithmetic", () => {
+  it("is checked by the database itself", async () => {
     const base = {
       invoiceNo: "T/1",
       orderId,
@@ -201,46 +198,31 @@ describe("snapshot", () => {
   });
 });
 
-describe("cancelInvoice (admin)", () => {
+describe("correcting a return after the charges were finalized", () => {
   beforeEach(returnEverything);
 
-  it("keeps the cancelled invoice, re-opens the order and allows correcting a return", async () => {
-    const inv = await invoice(staff);
-    // While the invoice is live, returns can't be voided.
+  it("voiding it re-opens the order, keeps the old record and finalizes again on the next return", async () => {
+    const old = await live();
     const r = await db.return.findFirstOrThrow({ where: { orderId }, orderBy: { id: "desc" } });
-    expect(await code(voidReturn(admin, { returnId: r.id, reason: "Wrong count" }))).toBe("returns.hasInvoice");
-
-    const res = await cancelInvoice(admin, { invoiceId: inv.id, reason: "Lost prop was found" });
-    expect(res).toEqual({ orderId, reissued: null });
-    const old = await db.invoice.findUniqueOrThrow({ where: { id: inv.id } });
-    expect([old.status, old.cancelReason, old.cancelledById]).toEqual(["CANCELLED", "Lost prop was found", admin.id]);
+    await voidReturn(admin, { returnId: r.id, reason: "Lost prop was found" });
+    const kept = await db.invoice.findUniqueOrThrow({ where: { id: old.id } });
+    expect([kept.status, kept.cancelReason, kept.cancelledById]).toEqual(["CANCELLED", "Lost prop was found", admin.id]);
     expect(await orderStatus()).toBe("OPEN");
 
-    await voidReturn(admin, { returnId: r.id, reason: "Lost prop was found" });
     await ret("2026-11-05", [{ issueLineId: propLine, good: 6 }]);
-    const fresh = await invoice(staff);
-    expect(fresh.invoiceNo).toBe(`INV/${FY}/0002`); // a new number; the cancelled one keeps 0001
-    expect(fresh.total.toFixed(2)).toBe("14836.00"); // 15736 − ₹900 loss charge
+    const fresh = await live();
+    expect([fresh.invoiceNo, fresh.total.toFixed(2)]).toEqual([`INV/${FY}/0002`, "14836.00"]); // 15736 − ₹900 loss charge
+    expect(await orderStatus()).toBe("CLOSED");
     expect(await actions()).toEqual(expect.arrayContaining(["INVOICE_CREATE", "INVOICE_CANCEL", "RETURN_VOID"]));
   });
 
-  it("cancel and reissue with a discount in one step", async () => {
-    const inv = await invoice(staff);
-    const { reissued } = await cancelInvoice(admin, { invoiceId: inv.id, reason: "Add discount", reissue: { amount: "236", reason: "Long-time customer" } });
-    expect([reissued!.invoiceNo, reissued!.total.toFixed(2), reissued!.discountAmount.toFixed(2)]).toEqual([`INV/${FY}/0002`, "15500.00", "236.00"]);
-    expect(await orderStatus()).toBe("CLOSED");
-    expect(await db.invoice.count({ where: { orderId, status: "ISSUED" } })).toBe(1);
+  it("a refused void leaves the finalized charges alone", async () => {
+    expect(await code(voidReturn(admin, { returnId: 9999, reason: "Nope" }))).toBe("returns.notFound");
+    expect((await live()).status).toBe("ISSUED");
   });
 
-  it("a failed reissue rolls back the cancel too", async () => {
-    const inv = await invoice(staff);
-    expect(await code(cancelInvoice(admin, { invoiceId: inv.id, reason: "Add discount", reissue: { amount: "99999", reason: "x" } }))).toBe("invoices.discountTooLarge");
-    expect((await db.invoice.findUniqueOrThrow({ where: { id: inv.id } })).status).toBe("ISSUED");
-    expect(await orderStatus()).toBe("CLOSED");
-  });
-
-  it("can't cancel twice", async () => {
-    const inv = await invoice(staff);
+  it("can't cancel the same record twice", async () => {
+    const inv = await live();
     await cancelInvoice(admin, { invoiceId: inv.id, reason: "Mistake" });
     expect(await code(cancelInvoice(admin, { invoiceId: inv.id, reason: "Again" }))).toBe("invoices.alreadyCancelled");
     expect(await code(cancelInvoice(admin, { invoiceId: 9999, reason: "Nope" }))).toBe("invoices.notFound");

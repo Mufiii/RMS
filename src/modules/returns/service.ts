@@ -6,6 +6,7 @@ import { fromPaise, toPaise } from "@/lib/money";
 import { type Tx, withTx } from "@/lib/tx";
 import { days, lineRent } from "@/modules/billing/engine";
 import { recordMovement } from "@/modules/inventory/service";
+import { cancelInvoiceTx, finalizeIfAllBack } from "@/modules/invoices/service";
 import { type Actor, resolveEntryDate } from "@/modules/orders/service";
 import type { ReturnEntry } from "./schema";
 
@@ -140,13 +141,15 @@ export async function recordReturn(
         summary: { returnId: ret.id, date: when.date, enteredOn: businessToday() },
       });
     }
+    await finalizeIfAllBack(tx, actor, order);
     return ret;
   });
 }
 
 /**
- * Admin correction of a wrongly entered return, while the order is open
- * and has no live invoice. Never deletes: the return is
+ * Admin correction of a wrongly entered return. If the order's charges were
+ * already finalized, they are cancelled (kept on record) and the order re-opens
+ * in the same transaction. Never deletes: the return is
  * marked VOIDED, quantities go back onto the issue lines and every stock
  * effect is reversed, with reversing ledger rows (the ledger is append-only).
  * Refused if the returned pieces have since moved on (re-issued, repaired or
@@ -156,9 +159,9 @@ export async function voidReturn(actor: Actor, input: { returnId: number; reason
   return withTx(async (tx) => {
     const found = await tx.return.findUnique({ where: { id: input.returnId }, select: { orderId: true } });
     if (!found) throw new DomainError("returns.notFound");
-    const order = await lockOrder(tx, found.orderId);
-    // A return that is on a live invoice can't change: cancel the invoice first.
-    if (await tx.invoice.count({ where: { orderId: order.id, status: "ISSUED" } })) throw new DomainError("returns.hasInvoice");
+    let order = await lockOrder(tx, found.orderId);
+    const bill = await tx.invoice.findFirst({ where: { orderId: order.id, status: "ISSUED" }, select: { id: true } });
+    if (bill) order = await cancelInvoiceTx(tx, actor, bill.id, input.reason);
     if (order.status !== "OPEN") throw new DomainError("orders.notOpen");
     const ret = await tx.return.findUniqueOrThrow({
       where: { id: input.returnId },

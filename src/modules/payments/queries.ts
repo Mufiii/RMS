@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { fromDbDate, toDbDate } from "@/lib/dates";
 import { toPaise } from "@/lib/money";
 import { balance, statementTotals } from "@/modules/billing/engine";
+import type { PaymentTab } from "./filters";
 
 const paymentInclude = {
   receivedBy: { select: { fullName: true } },
@@ -55,6 +56,73 @@ export async function paymentsOn(date: string) {
   }
   const { received, refunded } = sumPayments(rows);
   return { rows, byMode: [...byMode.entries()], received, refunded, net: received - refunded };
+}
+
+export const PAYMENT_PAGE_SIZE = 20;
+
+export type PaymentListFilter = {
+  from?: string;
+  to?: string;
+  q: string;
+  mode?: PaymentMode;
+  tab: PaymentTab;
+  page: number;
+};
+
+function periodWhere(from?: string, to?: string): Prisma.PaymentWhereInput {
+  if (!from && !to) return {};
+  return { paymentDate: { gte: from ? toDbDate(from) : undefined, lte: to ? toDbDate(to) : undefined } };
+}
+
+/** One page of receipts and refunds, newest first. Search matches the receipt number, customer name or order number. */
+export async function listPayments({ from, to, q, mode, tab, page }: PaymentListFilter) {
+  const text = q.trim();
+  const contains = { contains: text, mode: "insensitive" as const };
+  const where: Prisma.PaymentWhereInput = {
+    ...periodWhere(from, to),
+    mode,
+    type: tab === "refunded" ? "REFUND" : tab === "received" ? { in: ["ADVANCE", "PAYMENT"] } : undefined,
+    OR: text ? [{ receiptNo: contains }, { customer: { name: contains } }, { order: { orderNo: contains } }] : undefined,
+  };
+  const total = await db.payment.count({ where });
+  const pages = Math.max(1, Math.ceil(total / PAYMENT_PAGE_SIZE));
+  const current = Math.min(page, pages);
+  const rows = await db.payment.findMany({
+    where,
+    orderBy: { id: "desc" },
+    skip: (current - 1) * PAYMENT_PAGE_SIZE,
+    take: PAYMENT_PAGE_SIZE,
+    include: { ...paymentInclude, order: { select: { id: true, orderNo: true } }, customer: { select: { id: true, name: true } } },
+  });
+  return { rows, total, pages, page: current };
+}
+
+/** Totals for the cards above the list: active money only, for the period alone (search and other filters don't change them). */
+export async function paymentTotals(from?: string, to?: string) {
+  const groups = await db.payment.groupBy({
+    by: ["type", "mode"],
+    where: { ...periodWhere(from, to), status: "ACTIVE" },
+    _sum: { amount: true },
+    _count: { _all: true },
+  });
+  const netByMode: Record<PaymentMode, number> = { CASH: 0, UPI: 0, BANK_TRANSFER: 0, CHEQUE: 0 };
+  let received = 0;
+  let refunded = 0;
+  let receipts = 0;
+  let refunds = 0;
+  for (const g of groups) {
+    const paise = g._sum.amount ? toPaise(g._sum.amount) : 0;
+    if (g.type === "REFUND") {
+      refunded += paise;
+      refunds += g._count._all;
+      netByMode[g.mode] -= paise;
+    } else {
+      received += paise;
+      receipts += g._count._all;
+      netByMode[g.mode] += paise;
+    }
+  }
+  return { received, refunded, receipts, refunds, net: received - refunded, netByMode };
 }
 
 /**

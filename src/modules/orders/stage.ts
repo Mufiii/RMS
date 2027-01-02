@@ -1,11 +1,10 @@
 /**
- * Where an order stands, in words staff act on. Derived from items and money,
- * never stored: the database only knows Open / Closed / Cancelled, and "Closed"
- * just means "invoiced" (the invoice may still be unpaid).
+ * An order's status, as staff see it. Derived from items and money, never
+ * stored: the database only knows Open / Closed / Cancelled.
  *
  * PURE: no database, no clock.
  */
-export type OrderStage = "empty" | "out" | "partReturned" | "readyToBill" | "unpaid" | "paid" | "refundDue" | "cancelled";
+export type OrderStage = "active" | "partiallyReturned" | "paymentDue" | "completed" | "cancelled";
 
 export function orderStage(o: {
   status: "OPEN" | "CLOSED" | "CANCELLED";
@@ -16,11 +15,9 @@ export function orderStage(o: {
   balance: number;
 }): OrderStage {
   if (o.status === "CANCELLED") return "cancelled";
-  if (o.status === "CLOSED") return o.balance > 0 ? "unpaid" : o.balance < 0 ? "refundDue" : "paid";
-  // Open with nothing on it (every line voided): not a live rental and nothing to bill.
-  if (o.total === 0) return "empty";
-  // Open: an invoice needs every piece back, so "ready" means nothing is out.
-  if (o.out === 0) return "readyToBill";
-  if (o.out > 0 && o.out < o.total) return "partReturned";
-  return "out";
+  // Nothing on it yet (or every line voided): nothing is accounted for, so not completed.
+  if (o.total === 0) return "active";
+  if (o.out > 0) return o.out < o.total ? "partiallyReturned" : "active";
+  // Everything is back. Money still owed either way (a refund too) isn't settled.
+  return o.balance === 0 ? "completed" : "paymentDue";
 }

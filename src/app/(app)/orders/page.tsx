@@ -15,12 +15,18 @@ import { can } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { requirePagePermission } from "@/modules/auth/session";
 import { formatPhone } from "@/modules/customers/phone";
-import { listOrders, type OrderStatusFilter } from "@/modules/orders/queries";
+import { listOrders, ORDER_FILTERS, type OrderFilter } from "@/modules/orders/queries";
+import type { OrderStage } from "@/modules/orders/stage";
 import { OrderRow } from "./order-row";
 import { OrderStageBadge } from "./status-badge";
 
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : "");
-const FILTERS: OrderStatusFilter[] = ["OPEN", "CLOSED", "CANCELLED", "ALL"];
+const FILTER_LABEL: Record<Exclude<OrderFilter, "ALL">, OrderStage> = {
+  ACTIVE: "active",
+  PAYMENT_DUE: "paymentDue",
+  COMPLETED: "completed",
+  CANCELLED: "cancelled",
+};
 
 export default async function OrdersPage({ searchParams }: PageProps<"/orders">) {
   const me = await requirePagePermission("order.create");
@@ -28,8 +34,8 @@ export default async function OrdersPage({ searchParams }: PageProps<"/orders">)
   const tc = await getTranslations("common");
   const sp = await searchParams;
   const q = one(sp.q).slice(0, 100);
-  const statusRaw = one(sp.status).toUpperCase() as OrderStatusFilter;
-  const status: OrderStatusFilter = FILTERS.includes(statusRaw) ? statusRaw : "OPEN";
+  const statusRaw = one(sp.status).toUpperCase() as OrderFilter;
+  const status: OrderFilter = ORDER_FILTERS.includes(statusRaw) ? statusRaw : "ACTIVE";
   const page = Math.max(1, Math.min(10_000, Number.parseInt(one(sp.page), 10) || 1));
   const { rows, total, pages, threshold } = await listOrders(q, status, page);
   const canCancel = can(me.role, "record.cancel");
@@ -38,11 +44,11 @@ export default async function OrdersPage({ searchParams }: PageProps<"/orders">)
   const canBill = can(me.role, "invoice.create");
   const canPrint = can(me.role, "statement.print");
 
-  const href = (p: { page?: number; status?: OrderStatusFilter }) => {
+  const href = (p: { page?: number; status?: OrderFilter }) => {
     const params = new URLSearchParams();
     if (q) params.set("q", q);
     const s = p.status ?? status;
-    if (s !== "OPEN") params.set("status", s.toLowerCase());
+    if (s !== "ACTIVE") params.set("status", s.toLowerCase());
     if (p.page && p.page > 1) params.set("page", String(p.page));
     const qs = params.toString();
     return qs ? `/orders?${qs}` : "/orders";
@@ -67,13 +73,13 @@ export default async function OrdersPage({ searchParams }: PageProps<"/orders">)
             defaultValue={q}
             placeholder={t("searchPlaceholder")}
             label={t("search")}
-            hidden={{ status: status !== "OPEN" ? status.toLowerCase() : undefined }}
+            hidden={{ status: status !== "ACTIVE" ? status.toLowerCase() : undefined }}
           />
           <FilterTabs
             label={t("status")}
-            tabs={FILTERS.map((s) => ({
+            tabs={ORDER_FILTERS.map((s) => ({
               key: s,
-              label: s === "ALL" ? t("filterAll") : t(`statusName.${s}`),
+              label: s === "ALL" ? t("filterAll") : t(`stage.${FILTER_LABEL[s]}`),
               href: href({ status: s }),
               active: status === s,
             }))}
@@ -104,10 +110,9 @@ export default async function OrdersPage({ searchParams }: PageProps<"/orders">)
                 const late = o.daysOut !== null && o.daysOut >= threshold;
                 const shortcuts = [
                   ...(open && canReturn && o.piecesOut > 0 ? [{ key: "return", label: t("recordReturn"), href: `/orders/${o.id}#return` }] : []),
-                  ...(o.stage === "readyToBill" && canBill ? [{ key: "invoice", label: t("generateInvoice"), href: `/orders/${o.id}#invoice` }] : []),
+                  ...(open && o.totalItems > 0 && o.piecesOut === 0 && canBill ? [{ key: "settle", label: t("finalizeCharges"), href: `/orders/${o.id}#settle` }] : []),
                   ...(canPay && o.status !== "CANCELLED" && (open || (o.balance ?? 0) > 0) ? [{ key: "pay", label: t("takePayment"), href: `/orders/${o.id}#payment` }] : []),
-                  ...(open && canPrint && o.totalItems > 0 ? [{ key: "statement", label: t("printStatement"), href: `/print/statement/${o.id}`, external: true }] : []),
-                  ...(o.invoiceId && canPrint ? [{ key: "print-invoice", label: t("printInvoice"), href: `/print/invoice/${o.invoiceId}`, external: true }] : []),
+                  ...(o.status !== "CANCELLED" && canPrint && o.totalItems > 0 ? [{ key: "statement", label: t("printStatement"), href: `/print/statement/${o.id}`, external: true }] : []),
                   { key: "call", label: t("callCustomer"), href: `tel:${o.customer.phone}`, external: true },
                 ];
                 return (

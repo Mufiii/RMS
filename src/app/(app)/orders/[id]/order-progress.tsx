@@ -3,10 +3,10 @@ import { getTranslations } from "next-intl/server";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
-export type ProgressStep = { key: "issued" | "returned" | "invoiced" | "paid"; done: boolean; detail: string };
+export type ProgressStep = { key: "issued" | "returned" | "settled"; done: boolean; detail: string };
 
 /**
- * Where the order is in its life: issued → all returned → invoiced → paid.
+ * Where the order is in its life: issued → returned → settled.
  * Done steps get a green tick, the first open step is the current one (blue),
  * later steps stay muted. Each step carries a one-line detail in plain words.
  */
@@ -15,7 +15,7 @@ export async function OrderProgress({ steps }: { steps: ProgressStep[] }) {
   const current = steps.findIndex((s) => !s.done);
   return (
     <Card className="mb-5 px-5 py-4" data-testid="order-progress">
-      <ol aria-label={t("progressLabel")} className="grid grid-cols-2 gap-x-4 gap-y-4 md:grid-cols-4 md:gap-0">
+      <ol aria-label={t("progressLabel")} className="grid grid-cols-1 gap-x-4 sm:grid-cols-3 gap-y-4 md:grid-cols-3 md:gap-0">
         {steps.map((s, i) => {
           const state = s.done ? "done" : i === current ? "current" : "todo";
           return (

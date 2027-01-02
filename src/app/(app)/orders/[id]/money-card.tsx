@@ -22,14 +22,12 @@ function balanceTone(balance: number, invoiced: boolean) {
 
 /**
  * Everything about money on one card: what is owed (the running statement
- * while open, the invoice once billed), every payment and refund, and the
- * order's invoices.
+ * while open, the final charges once settled) and every payment and refund.
  */
 export async function MoneyCard({
   orderId,
   statement: s,
   liveInvoice,
-  invoices,
   payments,
   received,
   refunded,
@@ -39,7 +37,6 @@ export async function MoneyCard({
   orderId: number;
   statement: Statement | null;
   liveInvoice: Invoices[number] | undefined;
-  invoices: Invoices;
   payments: Payments;
   received: number;
   refunded: number;
@@ -58,10 +55,10 @@ export async function MoneyCard({
     <Card>
       <CardHeader>
         <CardTitle>{to("moneyTitle")}</CardTitle>
-        <CardDescription>{s && !invoiced ? ti("statementAsOf", { date: formatDate(s.today) }) : liveInvoice ? <SlipNo>{liveInvoice.invoiceNo}</SlipNo> : null}</CardDescription>
+        <CardDescription>{s && !invoiced ? ti("statementAsOf", { date: formatDate(s.today) }) : null}</CardDescription>
         {canPrint && (s || liveInvoice) && (
           <CardAction>
-            {liveInvoice ? <PrintLinks doc="invoice" id={liveInvoice.id} /> : <PrintLinks doc="statement" id={orderId} />}
+            <PrintLinks doc="statement" id={orderId} />
           </CardAction>
         )}
       </CardHeader>
@@ -89,6 +86,12 @@ export async function MoneyCard({
           </dl>
         ) : (
           <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5 tabular-nums" data-testid="money-summary">
+            {liveInvoice && toPaise(liveInvoice.discountAmount) > 0 && (
+              <>
+                <dt className="text-muted-foreground">{ti("discountLine")}</dt>
+                <dd className="text-right">− {formatINR(toPaise(liveInvoice.discountAmount))}</dd>
+              </>
+            )}
             <dt className="text-muted-foreground">{invoiced ? t("billed") : t("soFar")}</dt>
             <dd className="text-right">{formatINR(due)}</dd>
             <dt className="text-muted-foreground">{t("received")}</dt>
@@ -144,30 +147,6 @@ export async function MoneyCard({
           )}
         </section>
 
-        {invoices.length > 0 && (
-          <section className="grid gap-2">
-            <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{ti("invoicesTitle")}</h3>
-            <ul className="divide-y rounded-lg border" data-testid="order-invoices">
-              {invoices.map((i) => {
-                const cancelled = i.status === "CANCELLED";
-                return (
-                  <li key={i.id} className={cn("grid grid-cols-[1fr_auto] items-center gap-x-3 px-3 py-2.5", cancelled && "text-muted-foreground")}>
-                    <span className="flex flex-wrap items-center gap-x-1.5">
-                      <Link href={`/invoices/${i.id}`} className="rounded-md focus-visible:outline-2 focus-visible:outline-ring">
-                        <SlipNo muted={cancelled}>{i.invoiceNo}</SlipNo>
-                      </Link>{" "}
-                      <span>
-                        · {formatDate(fromDbDate(i.invoiceDate))} · {ti(`statusName.${i.status}`)}
-                        {i.cancelReason && <> — “{i.cancelReason}”</>}
-                      </span>
-                    </span>
-                    <span className={cn("font-semibold tabular-nums", cancelled && "font-normal line-through")}>{formatINR(toPaise(i.total))}</span>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        )}
       </CardContent>
     </Card>
   );

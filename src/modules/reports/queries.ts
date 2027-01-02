@@ -1,26 +1,39 @@
 import "server-only";
 import type { PaymentMode } from "@/generated/prisma/enums";
 import { db } from "@/lib/db";
-import { addDays, fromDbDate, toDbDate } from "@/lib/dates";
+import { fromDbDate, toDbDate } from "@/lib/dates";
 import { toPaise } from "@/lib/money";
+import { days } from "@/modules/billing/engine";
+import { orderStage } from "@/modules/orders/stage";
 import { balancesFor, sumPayments } from "@/modules/payments/queries";
+import type { Range, ReportName } from "./filters";
+import { byCustomer } from "./summary";
 import { col, sumColumns, type ReportTable, type Row } from "./table";
 
-export const REPORTS = ["inventory", "customers", "rentals", "payments", "collections"] as const;
-export type ReportName = (typeof REPORTS)[number];
-/** Reports over a date range; the others are a snapshot as of today. */
-export const RANGED: ReadonlySet<ReportName> = new Set(["rentals", "payments", "collections"]);
-export type Range = { from: string; to: string };
+export { RANGED, REPORTS, parseRange } from "./filters";
+export type { Range, ReportName } from "./filters";
+
+const MODES: PaymentMode[] = ["CASH", "UPI", "BANK_TRANSFER", "CHEQUE"];
+
+/** A ranged report's dates; only the Outstanding snapshots take no range. */
+function span(range: Range | null): Range {
+  if (!range) throw new Error("This report needs a date range");
+  return range;
+}
+
+/** "partiallyReturned" → "partially_returned", the key style of report values. */
+const snake = (stage: string) => stage.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 
 /** Stock per product right now: owned, out, in repair, available and how much of it is out. */
-async function inventory(): Promise<ReportTable> {
+async function inventory(ml: boolean): Promise<ReportTable> {
   const products = await db.product.findMany({
     orderBy: [{ category: { name: "asc" } }, { name: "asc" }],
-    include: { category: { select: { name: true } } },
+    include: { category: { select: { name: true, nameMl: true } } },
   });
   const rows: Row[] = products.map((p) => ({
-    category: p.category.name,
-    product: p.name,
+    productId: p.id,
+    category: ml && p.category.nameMl ? p.category.nameMl : p.category.name,
+    product: ml && p.nameMl ? p.nameMl : p.name,
     code: p.code,
     tracking: p.tracking === "SERIALISED" ? "serial" : "qty",
     active: p.isActive ? "yes" : "no",
@@ -50,90 +63,115 @@ async function inventory(): Promise<ReportTable> {
   };
 }
 
-/** Every customer with a non-cancelled order: what they have out and what they owe (as of today). */
-async function customers(today: string): Promise<ReportTable> {
-  const [balances, list, out] = await Promise.all([
-    balancesFor({}, today),
-    // Cancelled orders were entered by mistake: left out here as on the customer list and page (and in `balancesFor`).
-    db.customer.findMany({
-      where: { orders: { some: { status: { not: "CANCELLED" } } } },
-      orderBy: { name: "asc" },
-      select: {
-        id: true,
-        name: true,
-        phone: true,
-        isActive: true,
-        orders: { where: { status: { not: "CANCELLED" } }, select: { status: true, openedOn: true } },
-      },
-    }),
-    db.issueLine.groupBy({
-      by: ["orderId"],
-      where: { status: "ACTIVE", order: { status: "OPEN" } },
-      _sum: { quantity: true, qtyReturned: true },
-    }),
+/**
+ * Every order with a balance, as the Outstanding tab lists them: the orders
+ * opened in the range (all of them when `range` is null). Cancelled orders
+ * are left out by `balancesFor`. Ageing counts days from the last return.
+ */
+async function balanceTable(range: Range | null, today: string): Promise<ReportTable> {
+  const balances = await balancesFor(range ? { openedOn: { gte: toDbDate(range.from), lte: toDbDate(range.to) } } : {}, today);
+  const ids = balances.map((b) => b.id);
+  const [orders, lineSums, lastReturns, invoices] = await Promise.all([
+    db.rentalOrder.findMany({ where: { id: { in: ids } }, select: { id: true, openedOn: true, customer: { select: { name: true, phone: true } } } }),
+    db.issueLine.groupBy({ by: ["orderId"], where: { orderId: { in: ids }, status: "ACTIVE" }, _sum: { quantity: true, qtyReturned: true } }),
+    db.return.groupBy({ by: ["orderId"], where: { orderId: { in: ids }, status: "ACTIVE" }, _max: { returnDate: true } }),
+    db.invoice.findMany({ where: { orderId: { in: ids }, status: "ISSUED" }, select: { orderId: true, invoiceDate: true } }),
   ]);
-  const outByOrder = new Map(out.map((o) => [o.orderId, (o._sum.quantity ?? 0) - (o._sum.qtyReturned ?? 0)]));
-  const rows: Row[] = list.map((c) => {
-    const mine = balances.filter((b) => b.customerId === c.id);
-    const invoiced = mine.filter((b) => b.invoice);
-    const lastOpened = c.orders.reduce((m, o) => (fromDbDate(o.openedOn) > m ? fromDbDate(o.openedOn) : m), "");
-    return {
-      no: c.id,
-      name: c.name,
-      phone: c.phone,
-      active: c.isActive ? "yes" : "no",
-      orders: c.orders.length,
-      openOrders: c.orders.filter((o) => o.status === "OPEN").length,
-      piecesOut: mine.reduce((s, b) => s + (outByOrder.get(b.id) ?? 0), 0),
-      billedDue: invoiced.reduce((s, b) => s + Math.max(b.balance, 0), 0),
-      openSoFar: mine.filter((b) => !b.invoice).reduce((s, b) => s + b.balance, 0),
-      excess: invoiced.reduce((s, b) => s + Math.max(-b.balance, 0), 0),
-      lastOrder: lastOpened || null,
-    };
-  });
+  const orderById = new Map(orders.map((o) => [o.id, o]));
+  const piecesById = new Map(
+    lineSums.map((g) => {
+      const total = g._sum.quantity ?? 0;
+      return [g.orderId, { total, out: total - (g._sum.qtyReturned ?? 0) }] as const;
+    }),
+  );
+  const lastReturnById = new Map(lastReturns.map((g) => [g.orderId, g._max.returnDate ? fromDbDate(g._max.returnDate) : null]));
+  const invoiceDateById = new Map(invoices.map((i) => [i.orderId, fromDbDate(i.invoiceDate)]));
+
+  const rows: Row[] = [];
+  for (const b of balances) {
+    const o = orderById.get(b.id);
+    if (!o) continue;
+    const pieces = piecesById.get(b.id) ?? { total: 0, out: 0 };
+    const stage = orderStage({ status: b.status, total: pieces.total, out: pieces.out, balance: b.balance });
+    const returned = pieces.total > 0 && pieces.out === 0;
+    const due = Math.max(b.balance, 0);
+    const refund = b.invoice ? Math.max(-b.balance, 0) : 0;
+    if (due === 0 && refund === 0) continue;
+    let ageDays: number | null = null;
+    if (returned && due > 0) {
+      const since = lastReturnById.get(b.id) ?? invoiceDateById.get(b.id) ?? today;
+      ageDays = since > today ? 0 : days(since, today) - 1;
+    }
+    rows.push({
+      orderId: b.id,
+      customerId: b.customerId,
+      returned: returned ? 1 : 0,
+      ageDays,
+      order: b.orderNo,
+      opened: fromDbDate(o.openedOn),
+      customer: o.customer.name,
+      phone: o.customer.phone,
+      status: snake(stage),
+      charges: b.due,
+      paid: b.received - b.refunded,
+      due,
+      refund,
+    });
+  }
+  rows.sort(
+    (a, b) =>
+      Number(b.due) - Number(a.due) ||
+      Number(b.refund) - Number(a.refund) ||
+      String(a.opened).localeCompare(String(b.opened)) ||
+      Number(a.orderId) - Number(b.orderId),
+  );
   return {
     columns: [
-      col("no", "int"),
-      col("name"),
+      col("order"),
+      col("opened", "date"),
+      col("customer"),
       col("phone"),
-      col("active"),
-      col("orders", "int"),
-      col("openOrders", "int"),
-      col("piecesOut", "int"),
-      col("billedDue", "money"),
-      col("openSoFar", "money"),
-      col("excess", "money"),
-      col("lastOrder", "date"),
+      col("status"),
+      col("charges", "money"),
+      col("paid", "money"),
+      col("due", "money"),
+      col("refund", "money"),
     ],
     rows,
-    totals: sumColumns(rows, ["orders", "openOrders", "piecesOut", "billedDue", "openSoFar", "excess"], { name: "total" }),
+    totals: sumColumns(rows, ["charges", "paid", "due", "refund"], { order: "total" }),
   };
 }
 
-/** Orders opened in the range, with what was issued, the invoice and the money received. */
-async function rentals(r: Range): Promise<ReportTable> {
+/** Orders opened in the range, with what was issued, the final charges and the money received. */
+async function rentals(r: Range, today: string): Promise<ReportTable> {
   const orders = await db.rentalOrder.findMany({
     where: { openedOn: { gte: toDbDate(r.from), lte: toDbDate(r.to) } },
-    orderBy: [{ openedOn: "asc" }, { id: "asc" }],
+    orderBy: [{ openedOn: "desc" }, { id: "desc" }],
     include: {
       customer: { select: { name: true, phone: true } },
       lines: { where: { status: "ACTIVE" }, select: { quantity: true, qtyReturned: true } },
-      invoices: { where: { status: "ISSUED" }, select: { invoiceNo: true, total: true } },
+      invoices: { where: { status: "ISSUED" }, select: { total: true } },
       payments: { select: { type: true, status: true, amount: true } },
     },
   });
+  const balances = await balancesFor({ id: { in: orders.map((o) => o.id) } }, today);
+  const owed = new Map(balances.map((b) => [b.id, b.balance]));
   const rows: Row[] = orders.map((o) => {
+    const total = o.lines.reduce((s, l) => s + l.quantity, 0);
+    const out = o.lines.reduce((s, l) => s + l.quantity - l.qtyReturned, 0);
+    const stage = orderStage({ status: o.status, total, out, balance: owed.get(o.id) ?? 0 });
     const { received, refunded } = sumPayments(o.payments);
     const inv = o.invoices[0];
     return {
+      orderId: o.id,
+      customerId: o.customerId,
       order: o.orderNo,
       opened: fromDbDate(o.openedOn),
       customer: o.customer.name,
       phone: o.customer.phone,
-      status: o.status.toLowerCase(),
-      issued: o.lines.reduce((s, l) => s + l.quantity, 0),
-      out: o.status === "OPEN" ? o.lines.reduce((s, l) => s + l.quantity - l.qtyReturned, 0) : 0,
-      invoice: inv?.invoiceNo ?? null,
+      status: snake(stage),
+      issued: total,
+      out: o.status === "CANCELLED" ? 0 : out,
       invoiceTotal: inv ? toPaise(inv.total) : null,
       received: received - refunded,
     };
@@ -147,7 +185,6 @@ async function rentals(r: Range): Promise<ReportTable> {
       col("status"),
       col("issued", "int"),
       col("out", "int"),
-      col("invoice"),
       col("invoiceTotal", "money"),
       col("received", "money"),
     ],
@@ -156,11 +193,11 @@ async function rentals(r: Range): Promise<ReportTable> {
   };
 }
 
-/** Every receipt and refund in the range. Voided ones are listed (status "voided") but not totalled. */
+/** Every receipt and refund in the range, newest first. Voided ones are listed (status "voided") but not totalled. */
 async function payments(r: Range): Promise<ReportTable> {
   const list = await db.payment.findMany({
     where: { paymentDate: { gte: toDbDate(r.from), lte: toDbDate(r.to) } },
-    orderBy: [{ paymentDate: "asc" }, { id: "asc" }],
+    orderBy: [{ paymentDate: "desc" }, { id: "desc" }],
     include: {
       customer: { select: { name: true } },
       order: { select: { orderNo: true } },
@@ -171,6 +208,9 @@ async function payments(r: Range): Promise<ReportTable> {
     const amount = toPaise(p.amount);
     const live = p.status === "ACTIVE";
     return {
+      paymentId: p.id,
+      orderId: p.orderId,
+      customerId: p.customerId,
       date: fromDbDate(p.paymentDate),
       receipt: p.receiptNo,
       type: p.type.toLowerCase(),
@@ -203,9 +243,7 @@ async function payments(r: Range): Promise<ReportTable> {
   };
 }
 
-const MODES: PaymentMode[] = ["CASH", "UPI", "BANK_TRANSFER", "CHEQUE"];
-
-/** Collections per day in the range: money in per mode, refunds out and the net. Days without money are skipped. */
+/** Money in per day and mode, refunds out and the net. Days without any active money are skipped; newest first. */
 async function collections(r: Range): Promise<ReportTable> {
   const list = await db.payment.findMany({
     where: { status: "ACTIVE", paymentDate: { gte: toDbDate(r.from), lte: toDbDate(r.to) } },
@@ -214,46 +252,117 @@ async function collections(r: Range): Promise<ReportTable> {
   const byDay = new Map<string, Row>();
   for (const p of list) {
     const day = fromDbDate(p.paymentDate);
-    const row = byDay.get(day) ?? { date: day, CASH: 0, UPI: 0, BANK_TRANSFER: 0, CHEQUE: 0, refunds: 0, net: 0 };
+    const row = byDay.get(day) ?? { date: day, CASH: 0, UPI: 0, BANK_TRANSFER: 0, CHEQUE: 0, moneyIn: 0, refunds: 0, net: 0 };
     const a = toPaise(p.amount);
     if (p.type === "REFUND") {
       row.refunds = Number(row.refunds) + a;
       row.net = Number(row.net) - a;
     } else {
       row[p.mode] = Number(row[p.mode]) + a;
+      row.moneyIn = Number(row.moneyIn) + a;
       row.net = Number(row.net) + a;
     }
     byDay.set(day, row);
   }
-  const rows = [...byDay.values()].sort((a, b) => (String(a.date) < String(b.date) ? -1 : 1));
+  const rows = [...byDay.values()].sort((a, b) => (String(a.date) < String(b.date) ? 1 : -1));
   return {
-    columns: [col("date", "date"), ...MODES.map((m) => col(m, "money")), col("refunds", "money"), col("net", "money")],
+    columns: [col("date", "date"), ...MODES.map((m) => col(m, "money")), col("moneyIn", "money"), col("refunds", "money"), col("net", "money")],
     rows,
-    totals: sumColumns(rows, [...MODES, "refunds", "net"], { date: null }),
+    totals: sumColumns(rows, [...MODES, "moneyIn", "refunds", "net"], { date: null }),
   };
 }
 
-export function runReport(name: ReportName, range: Range, today: string): Promise<ReportTable> {
-  switch (name) {
-    case "inventory":
-      return inventory();
-    case "customers":
-      return customers(today);
-    case "rentals":
-      return rentals(range);
-    case "payments":
-      return payments(range);
-    case "collections":
-      return collections(range);
-  }
+/** Final charges (ISSUED invoices) by the day they were charged. Newest first. */
+async function charges(r: Range): Promise<ReportTable> {
+  const list = await db.invoice.findMany({
+    where: { status: "ISSUED", invoiceDate: { gte: toDbDate(r.from), lte: toDbDate(r.to) } },
+    orderBy: [{ invoiceDate: "desc" }, { id: "desc" }],
+    select: {
+      id: true,
+      orderId: true,
+      orderNo: true,
+      customerName: true,
+      invoiceDate: true,
+      rentTotal: true,
+      damageTotal: true,
+      discountAmount: true,
+      total: true,
+      order: { select: { customerId: true } },
+    },
+  });
+  const rows: Row[] = list.map((i) => ({
+    orderId: i.orderId,
+    customerId: i.order.customerId,
+    date: fromDbDate(i.invoiceDate),
+    order: i.orderNo,
+    customer: i.customerName,
+    rent: toPaise(i.rentTotal),
+    damage: toPaise(i.damageTotal),
+    discount: toPaise(i.discountAmount),
+    total: toPaise(i.total),
+  }));
+  return {
+    columns: [col("date", "date"), col("order"), col("customer"), col("rent", "money"), col("damage", "money"), col("discount", "money"), col("total", "money")],
+    rows,
+    totals: sumColumns(rows, ["rent", "damage", "discount", "total"], { date: null, order: "total" }),
+  };
 }
 
-/** ?from=&to= → a valid range: defaults to this month so far, never in the future, at most 366 days. */
-export function parseRange(params: { from?: unknown; to?: unknown }, today: string, isIso: (s: string) => boolean): Range {
-  const pick = (v: unknown) => (typeof v === "string" && isIso(v) && v <= today ? v : null);
-  const to = pick(params.to) ?? today;
-  let from = pick(params.from) ?? `${today.slice(0, 8)}01`;
-  if (from > to) from = to;
-  if (from < addDays(to, -365)) from = addDays(to, -365);
-  return { from, to };
+/**
+ * Charges by product, from the lines of final invoices charged in the range.
+ * Grouped by the product name on the line. Discounts are a separate last row.
+ */
+async function revenue(r: Range, ml: boolean): Promise<ReportTable> {
+  const invoices = await db.invoice.findMany({
+    where: { status: "ISSUED", invoiceDate: { gte: toDbDate(r.from), lte: toDbDate(r.to) } },
+    select: {
+      discountAmount: true,
+      lines: { select: { productName: true, productNameMl: true, quantity: true, rentAmount: true, damageAmount: true } },
+    },
+  });
+  const byName = new Map<string, { product: string; pieces: number; rent: number; damage: number }>();
+  let discount = 0;
+  for (const inv of invoices) {
+    discount += toPaise(inv.discountAmount);
+    for (const l of inv.lines) {
+      const g = byName.get(l.productName) ?? { product: ml && l.productNameMl ? l.productNameMl : l.productName, pieces: 0, rent: 0, damage: 0 };
+      g.pieces += l.quantity;
+      g.rent += toPaise(l.rentAmount);
+      g.damage += toPaise(l.damageAmount);
+      byName.set(l.productName, g);
+    }
+  }
+  const rows: Row[] = [...byName.values()]
+    .map((g) => ({ product: g.product, pieces: g.pieces, rent: g.rent, damage: g.damage, total: g.rent + g.damage }))
+    .sort((a, b) => Number(b.total) - Number(a.total) || String(a.product).localeCompare(String(b.product)));
+  const pieces = rows.reduce((s, x) => s + Number(x.pieces), 0);
+  const rent = rows.reduce((s, x) => s + Number(x.rent), 0);
+  const damage = rows.reduce((s, x) => s + Number(x.damage), 0);
+  if (discount > 0) rows.push({ product: "discounts_line", pieces: null, rent: null, damage: null, total: -discount });
+  return {
+    columns: [col("product"), col("pieces", "int"), col("rent", "money"), col("damage", "money"), col("total", "money")],
+    rows,
+    totals: { product: "total", pieces, rent, damage, total: rent + damage - discount, discount },
+  };
+}
+
+export async function runReport(name: ReportName, range: Range | null, today: string, ml = false): Promise<ReportTable> {
+  switch (name) {
+    case "collections":
+      return collections(span(range));
+    case "charges":
+      return charges(span(range));
+    case "payments":
+      return payments(span(range));
+    case "rentals":
+      return rentals(span(range), today);
+    case "revenue":
+      return revenue(span(range), ml);
+    case "balances":
+      return balanceTable(range, today);
+    case "customers":
+      return byCustomer(await balanceTable(range, today));
+    case "inventory":
+      return inventory(ml);
+  }
 }

@@ -87,7 +87,9 @@ export function SettingsForm({ initial, fiscalYear }: { initial: SettingsValues;
           <CardDescription>{t("numbersHint")}</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-4">
-          {(["orderPrefix", "invoicePrefix", "receiptPrefix", "refundPrefix"] as const).map((k) => (
+          {/* Numbers the internal charge records; not printed, so not editable here. */}
+          <input type="hidden" name="invoicePrefix" value={v("invoicePrefix")} />
+          {(["orderPrefix", "receiptPrefix", "refundPrefix"] as const).map((k) => (
             <Field
               key={k}
               label={t(k)}

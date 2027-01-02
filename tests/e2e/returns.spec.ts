@@ -118,10 +118,10 @@ test("'Return all' finishes the order and the next step changes", async ({ page 
   await expect(returning(page, "Steel prop 3 m")).toHaveValue("4");
   await expect(page.getByTestId("return-summary")).toContainText("4 of 4");
   await confirm(page);
-  await ok(page, "Everything on this order has been returned");
-  await expect(page.getByText("Nothing is out on this order.")).toBeVisible();
+  // No invoice step: the last return finalizes the charges.
+  await expect(page.getByTestId("closed-notice")).toContainText("All items returned. Final charges:");
   await expect(page.getByRole("link", { name: "Record return" })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Generate invoice" })).toBeVisible();
+  await expect(page.getByTestId("order-progress")).toContainText("Returned");
 });
 
 test("admin voids a wrong return: items go back out and stock is reversed", async ({ page }) => {
@@ -151,7 +151,8 @@ test("admin records a backdated return; rent counts the right days; not before t
   await expect(returning(page, "Steel prop 3 m")).toHaveValue("10");
   await page.getByLabel("Return date").fill(daysAgo(1));
   await confirm(page);
-  await ok(page, "Everything on this order has been returned");
+  await ok(page, "Return recorded");
+  await expect(page.getByTestId("closed-notice")).toContainText("Final charges: ₹300.00");
   // Issued 3 days ago, returned yesterday → 3 calendar days inclusive: 10 × ₹10 × 3.
   await expect(history(page)).toContainText("3 days · rent ₹300.00");
   await expect(history(page)).toContainText("backdated");

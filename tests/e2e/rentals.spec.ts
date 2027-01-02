@@ -153,7 +153,7 @@ test("an order entered by mistake can be cancelled and shows under Cancelled", a
   await expect(main(page).locator("table tbody tr")).toHaveCount(2); // the two open ones
   await expect(main(page).locator("table thead")).toContainText("Balance");
   await expect(main(page).locator("table tbody tr").first()).toContainText("so far"); // open: rent so far, not an invoice total
-  await expect(main(page).locator("table tbody tr").first().getByText("Out", { exact: true })).toBeVisible(); // the stage pill
+  await expect(main(page).locator("table tbody tr").first().getByText("Active", { exact: true })).toBeVisible(); // the status pill
   await main(page).getByRole("link", { name: "Cancelled" }).click();
   await expect(main(page).locator("table tbody tr")).toHaveCount(1);
   await page.goto("/orders?q=457");

@@ -2,7 +2,7 @@ import { getTranslations } from "next-intl/server";
 import { FileDown, Printer } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 
-export type PrintDoc = "invoice" | "statement" | "receipt";
+export type PrintDoc = "statement" | "receipt";
 
 /** "Print" opens the bare thermal-slip page; "PDF" downloads the same page as a PDF (for WhatsApp etc.). */
 export async function PrintLinks({ doc, id, size = "sm" }: { doc: PrintDoc; id: number; size?: "sm" | "default" }) {

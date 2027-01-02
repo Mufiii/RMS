@@ -13,7 +13,7 @@ type Named = { name: string; nameMl: string | null };
  * every item still out and every returned batch as `qty × rate × days = rent`,
  * damage and loss charges under their batch, and the total so far.
  */
-export async function BillBreakdown({ statement: s }: { statement: Statement }) {
+export async function BillBreakdown({ statement: s, final }: { statement: Statement; final?: { total: number; discount: number } }) {
   const t = await getTranslations("orders");
   const ti = await getTranslations("invoices");
   const tr = await getTranslations("returns");
@@ -25,7 +25,7 @@ export async function BillBreakdown({ statement: s }: { statement: Statement }) 
     <Card>
       <CardHeader>
         <CardTitle>{t("breakdownTitle")}</CardTitle>
-        <CardDescription>{t("breakdownHint", { date: formatDate(s.today) })}</CardDescription>
+        {!final && <CardDescription>{t("breakdownHint", { date: formatDate(s.today) })}</CardDescription>}
       </CardHeader>
       <CardContent className="grid gap-5 text-sm" data-testid="statement">
         {s.out.length > 0 && (
@@ -86,9 +86,16 @@ export async function BillBreakdown({ statement: s }: { statement: Statement }) 
           </section>
         )}
 
+        {final && final.discount > 0 && (
+          <p className="flex items-baseline justify-between gap-4 tabular-nums">
+            <span>{ti("discountLine")}</span>
+            <span>− {formatINR(final.discount)}</span>
+          </p>
+        )}
+
         <p className="flex items-baseline justify-between gap-4 border-t pt-3 tabular-nums">
-          <span className="font-semibold">{ti("totalSoFar")}</span>
-          <b className="text-base font-semibold">{formatINR(s.total)}</b>
+          <span className="font-semibold">{final ? ti("total") : ti("totalSoFar")}</span>
+          <b className="text-base font-semibold">{formatINR(final ? final.total : s.total)}</b>
         </p>
       </CardContent>
     </Card>

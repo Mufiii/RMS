@@ -23,7 +23,7 @@ import { orderPayments, sumPayments } from "@/modules/payments/queries";
 import { balance as balanceOf } from "@/modules/billing/engine";
 import { OrderStageBadge } from "../status-badge";
 import { CancelOrderForm, IssueForm, VoidLineForm } from "./order-forms";
-import { GenerateInvoiceForm } from "./invoice-forms";
+import { DiscountForm, FinalizeForm } from "./settlement-forms";
 import { ReturnDialog } from "./return-dialog";
 import { VoidReturnForm } from "./return-form";
 import { PaymentForm, RefundForm, VoidPaymentForm } from "./payment-forms";
@@ -64,11 +64,11 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
     `${name(l.product)}${l.unit ? ` ${l.unit.serialNo}` : ` × ${l.quantity}`} · ${formatDate(l.issueDate)}`;
   const isAdmin = can(me.role, "record.void");
   const allReturned = isOpen && activeLines.length > 0 && out.length === 0;
-  const statement = isOpen && activeLines.length > 0 ? buildStatement(order, businessToday()) : null;
+  const statement = !isCancelled && activeLines.length > 0 ? buildStatement(order, businessToday()) : null;
   const accrued = new Map(statement?.out.map((o) => [o.id, o]));
   const liveInvoice = invoices.find((i) => i.status === "ISSUED");
 
-  // Money: the invoice total once billed, otherwise rent and charges accrued to today.
+  // Money: the final charges once settled, otherwise rent and charges accrued to today.
   const money = sumPayments(payments);
   const due = liveInvoice ? toPaise(liveInvoice.total) : (statement?.total ?? 0);
   const balance = balanceOf(due, [money.received], [money.refunded]);
@@ -104,15 +104,15 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
 
   // The one obvious next step for the counter, as the top bar's blue button.
   const next =
-    canReturn && (stage === "out" || stage === "partReturned")
+    canReturn
       ? { href: "#return", label: t("recordReturn"), icon: PackageCheck }
       : canInvoice
-        ? { href: "#invoice", label: t("generateInvoice"), icon: FileCheck2 }
-        : stage === "unpaid" && canPay
+        ? { href: "#settle", label: t("finalizeCharges"), icon: FileCheck2 }
+        : stage === "paymentDue" && balance > 0 && canPay
           ? { href: "#payment", label: t("takePayment"), icon: Wallet }
-          : stage === "refundDue" && canRefund
+          : stage === "paymentDue" && canRefund
             ? { href: "#refund", label: tp("refundTitle"), icon: Undo2 }
-            : stage === "empty" && canIssue
+            : piecesTotal === 0 && canIssue
               ? { href: "#issue", label: t("issueTitle"), icon: PackagePlus }
               : null;
 
@@ -128,13 +128,8 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
       detail: piecesTotal > 0 && piecesOut === 0 ? t("allBack") : t("piecesOut", { count: piecesOut }),
     },
     {
-      key: "invoiced",
-      done: !!liveInvoice,
-      detail: liveInvoice ? liveInvoice.invoiceNo : allReturned ? t("stage.readyToBill") : t("progressDetail.notYet"),
-    },
-    {
-      key: "paid",
-      done: !!liveInvoice && balance <= 0,
+      key: "settled",
+      done: !!liveInvoice && balance === 0,
       detail:
         liveInvoice && balance > 0
           ? t("balanceDue", { amount: formatINR(balance) })
@@ -159,7 +154,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
 
   // Kept mounted while payments exist, so a form can still show its "voided" message
   // after the last entry goes; the card hides itself when every form inside is empty.
-  const showCorrections = isAdmin && (isOpen || payments.length > 0);
+  const showCorrections = isAdmin && (!isCancelled || payments.length > 0);
 
   return (
     <>
@@ -201,22 +196,15 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
           {tp(saved === "refund" ? "savedRefund" : "savedPayment", { no: savedReceipt.receiptNo })}
         </FlashNotice>
       )}
-      {saved === "invoiceCancelled" && <FlashNotice tone="success">{ti("cancelledNotice")}</FlashNotice>}
+      {saved === "discount" && <FlashNotice tone="success">{ti("discountSaved")}</FlashNotice>}
       {order.status === "CLOSED" && liveInvoice && (
         <Notice tone="info" data-testid="closed-notice">
-          {ti.rich("closedWith", {
-            no: liveInvoice.invoiceNo,
-            total: formatINR(toPaise(liveInvoice.total)),
-            link: (chunks) => (
-              <Link href={`/invoices/${liveInvoice.id}`} className="font-medium underline underline-offset-4">
-                {chunks}
-              </Link>
-            ),
-          })}
+          {ti("closedWith", { total: formatINR(toPaise(liveInvoice.total)) })}
         </Notice>
       )}
       {allReturned && <Notice tone="success">{tr("allReturned")}</Notice>}
-      {isOpen && can(me.role, "return.create") && (
+      {/* Kept after the order settles, so "Return recorded" survives the last return. */}
+      {!isCancelled && can(me.role, "return.create") && (
         <ReturnDialog
           orderId={order.id}
           orderNo={order.orderNo}
@@ -247,7 +235,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
               icon={ReceiptText}
               label={liveInvoice ? tp("billed") : t("rentSoFarTile")}
               value={formatINR(due)}
-              detail={liveInvoice ? liveInvoice.invoiceNo : statement ? ti("statementAsOf", { date: formatDate(statement.today) }) : undefined}
+              detail={liveInvoice ? undefined : statement ? ti("statementAsOf", { date: formatDate(statement.today) }) : undefined}
             />
             <StatTile
               compact
@@ -268,14 +256,12 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
       {/* Open: goods on the left, money on the right. Closed or cancelled: nothing more
           goes out or comes back, so the money gets the full width. */}
       <div className={cn("grid items-start gap-5", isOpen ? "lg:grid-cols-[minmax(0,1fr)_minmax(22rem,28rem)]" : "lg:grid-cols-2")}>
-        {/* Left: the goods — what is out, bringing it back, billing, adding more. */}
-        {isOpen && (
+        {/* Left: the goods — what is out, bringing it back, the charges, adding more. */}
+        {!isCancelled && (
           <div className="grid min-w-0 gap-5">
-            {canInvoice && statement && (
-              <GenerateInvoiceForm orderId={order.id} total={formatINR(statement.total)} canDiscount={can(me.role, "invoice.discount")} />
-            )}
+            {canInvoice && statement && <FinalizeForm orderId={order.id} total={formatINR(statement.total)} />}
 
-            <Card>
+            {isOpen && <Card>
               <CardHeader>
                 <CardTitle>{t("itemsOutTitle")}</CardTitle>
                 {piecesOut > 0 && <CardDescription>{t("piecesOut", { count: piecesOut })}</CardDescription>}
@@ -318,9 +304,14 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
                   </ul>
                 )}
               </CardContent>
-            </Card>
+            </Card>}
 
-            {statement && <BillBreakdown statement={statement} />}
+            {statement && (
+              <BillBreakdown
+                statement={statement}
+                final={liveInvoice ? { total: toPaise(liveInvoice.total), discount: toPaise(liveInvoice.discountAmount) } : undefined}
+              />
+            )}
 
             {canIssue && (
               <IssueForm
@@ -335,13 +326,12 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
         )}
 
         {/* Right: the money — what is owed, what came in, and taking more. */}
-        <div className={cn("grid min-w-0 gap-5", !isOpen && "contents")}>
+        <div className={cn("grid min-w-0 gap-5", isCancelled && "contents")}>
           {(!isCancelled || payments.length > 0) && (
             <MoneyCard
               orderId={order.id}
               statement={statement}
               liveInvoice={liveInvoice}
-              invoices={invoices}
               payments={payments}
               received={money.received}
               refunded={money.refunded}
@@ -369,7 +359,8 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
             <CardDescription>{t("correctionsHint")}</CardDescription>
           </CardHeader>
           <CardContent className="grid gap-x-8 gap-y-6 md:grid-cols-2">
-            {isOpen && <VoidReturnForm orderId={order.id} returns={voidableReturns} />}
+            {!isCancelled && <VoidReturnForm orderId={order.id} returns={voidableReturns} />}
+            {liveInvoice && can(me.role, "invoice.discount") && <DiscountForm billId={liveInvoice.id} />}
             <VoidPaymentForm orderId={order.id} payments={voidablePayments} />
             {isOpen && <VoidLineForm orderId={order.id} lines={voidable.map((l) => ({ id: l.id, label: lineLabel(l) }))} />}
             {isOpen && can(me.role, "record.cancel") && <CancelOrderForm orderId={order.id} />}

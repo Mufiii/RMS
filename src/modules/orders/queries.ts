@@ -1,5 +1,5 @@
 import "server-only";
-import type { OrderStatus, Prisma } from "@/generated/prisma/client";
+import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { businessToday, fromDbDate } from "@/lib/dates";
 import { days } from "@/modules/billing/engine";
@@ -8,13 +8,14 @@ import { balancesFor } from "@/modules/payments/queries";
 import { orderStage } from "./stage";
 
 export const ORDER_PAGE_SIZE = 30;
-export type OrderStatusFilter = OrderStatus | "ALL";
+/** The list's tabs. "Active" includes partially returned orders. */
+export const ORDER_FILTERS = ["ALL", "ACTIVE", "PAYMENT_DUE", "COMPLETED", "CANCELLED"] as const;
+export type OrderFilter = (typeof ORDER_FILTERS)[number];
 
 /** Search by order number (or just its last digits), customer name or phone. */
-export function buildOrderWhere(qRaw: string, status: OrderStatusFilter): Prisma.RentalOrderWhereInput {
+export function buildOrderWhere(qRaw: string): Prisma.RentalOrderWhereInput {
   const q = qRaw.trim();
-  const statusWhere: Prisma.RentalOrderWhereInput = status === "ALL" ? {} : { status };
-  if (!q) return statusWhere;
+  if (!q) return {};
   const or: Prisma.RentalOrderWhereInput[] = [{ customer: { name: { contains: q, mode: "insensitive" } } }];
   // "12" or "ORD-12" means the running number 12. New numbers end "-0012", older
   // ones "/0012"; the separator anchors the match so "1" never hits "ORD-0001"'s
@@ -31,7 +32,22 @@ export function buildOrderWhere(qRaw: string, status: OrderStatusFilter): Prisma
     const needle = digits.length >= 10 ? normalizePhone(digits) : digits;
     if (needle.length >= 3) or.push({ customer: { OR: [{ phone: { contains: needle } }, { altPhone: { contains: needle } }] } });
   }
-  return { AND: [statusWhere, { OR: or }] };
+  return { OR: or };
+}
+
+/** Orders a tab shows. Matches orderStage: equipment first, then the balance. */
+async function filterWhere(filter: OrderFilter, search: Prisma.RentalOrderWhereInput, today: string): Promise<Prisma.RentalOrderWhereInput> {
+  if (filter === "ALL") return {};
+  if (filter === "CANCELLED") return { status: "CANCELLED" };
+  const stillOut = { status: "ACTIVE" as const, qtyReturned: { lt: db.issueLine.fields.quantity } };
+  const notCancelled = { status: { not: "CANCELLED" as const } };
+  if (filter === "ACTIVE") return { ...notCancelled, OR: [{ lines: { some: stillOut } }, { lines: { none: { status: "ACTIVE" } } }] };
+  // The balance isn't stored, so work it out for the fully returned orders with the same figures every page uses.
+  const returned = await balancesFor(
+    { AND: [search, notCancelled, { lines: { some: { status: "ACTIVE" } } }, { lines: { none: stillOut } }] },
+    today,
+  );
+  return { id: { in: returned.filter((b) => (b.balance === 0) === (filter === "COMPLETED")).map((b) => b.id) } };
 }
 
 /** Item quantities per order (active lines): lifetime total issued, and how much of that is still out (issued − returned). */
@@ -70,8 +86,10 @@ async function oldestOutByOrder(orderIds: number[]) {
  * One page of orders for the list. Money comes from the same `balancesFor` the order
  * page, customer page and dashboard use: the invoice total once billed, otherwise rent so far.
  */
-export async function listOrders(q: string, status: OrderStatusFilter, page: number) {
-  const where = buildOrderWhere(q, status);
+export async function listOrders(q: string, filter: OrderFilter, page: number) {
+  const today = businessToday();
+  const search = buildOrderWhere(q);
+  const where = { AND: [search, await filterWhere(filter, search, today)] };
   const [total, rows, settings] = await Promise.all([
     db.rentalOrder.count({ where }),
     db.rentalOrder.findMany({
@@ -84,7 +102,6 @@ export async function listOrders(q: string, status: OrderStatusFilter, page: num
     db.settings.findUnique({ where: { id: 1 }, select: { longRentalDays: true } }),
   ]);
   const ids = rows.map((r) => r.id);
-  const today = businessToday();
   const [counts, oldest, balances] = await Promise.all([
     itemCountsByOrder(ids),
     oldestOutByOrder(ids),
@@ -109,7 +126,6 @@ export async function listOrders(q: string, status: OrderStatusFilter, page: num
         /** Paise: the invoice total once billed, otherwise rent so far. Null for cancelled orders. */
         amount: m?.due ?? null,
         invoiced: !!m?.invoice,
-        invoiceId: m?.invoice?.id ?? null,
         /** Paise: positive = the customer owes, negative = excess held. */
         balance: m?.balance ?? null,
         stage: orderStage({ status: r.status, total: c.total, out: c.out, balance: m?.balance ?? 0 }),
@@ -201,8 +217,12 @@ export async function customerOrders(customerId: number) {
     orderBy: [{ openedOn: "desc" }, { id: "desc" }],
     take: 50,
   });
-  const counts = await itemCountsByOrder(rows.map((r) => r.id));
-  return rows.map((r) => ({ ...r, piecesOut: counts.get(r.id)?.out ?? 0 }));
+  const [counts, balances] = await Promise.all([itemCountsByOrder(rows.map((r) => r.id)), balancesFor({ customerId }, businessToday())]);
+  const owed = new Map(balances.map((b) => [b.id, b.balance]));
+  return rows.map((r) => {
+    const c = counts.get(r.id) ?? { total: 0, out: 0 };
+    return { ...r, piecesOut: c.out, stage: orderStage({ status: r.status, total: c.total, out: c.out, balance: owed.get(r.id) ?? 0 }) };
+  });
 }
 
 /** For the customer page: every item this customer still has, across orders. */

@@ -167,6 +167,7 @@ Primary (blue, white text), outline (white with border), destructive (red tint),
 
 ### Cards / Containers
 - **StatTile** – icon square in the tone colour, label, big value, detail line; `compact` stacks on phones.
+- **Dashboard KPI card** – muted label with a small grey icon over a large value on a compact white card; no badge, arrow or comparison text. The whole card links to the detail.
 - **QuickActions** – the counter's daily jobs as large labelled link tiles; "New order" is the single blue tile.
 - **Notice** – inline banner `<p>` with icon: success, info, warning, error.
 - **EmptyState** – icon in a blue-tinted square, one-line title, optional hint and button.

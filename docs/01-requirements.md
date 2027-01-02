@@ -1,4 +1,10 @@
 # Sree Krishna Motors – Rental Management System
+
+> **Changed 2027-01-01: the flow is Issued → Returned → Settled, with no invoice step.** Where this document says otherwise about invoices, this note wins.
+> - Charges finalize by themselves when every piece is back or written off. The `invoices` tables stay as the internal record; nothing is called an invoice on screen or in print.
+> - Order status is derived, never stored: **Active** (equipment out), **Partially Returned**, **Payment Due** (all back, balance or refund open), **Completed** (all back, balance zero), **Cancelled**. List tabs: All, Active (includes Partially Returned), Payment Due, Completed, Cancelled.
+> - A receipt is issued for every payment. **Settled** means finalized and nothing owed either way.
+> - Admin only: a discount (with reason) after the return, and voiding a return, which re-opens the order and removes any discount.
 ## Confirmed Business Requirements
 
 Status: all rules confirmed with the client on 2026-11-05 (two rounds). No open assumptions remain except those listed in §9.

@@ -73,16 +73,6 @@ export async function stock(today: string, threshold: number) {
   return { owned, available: owned - out - repair, onRent: out - tooLong, tooLong, repair };
 }
 
-/** Customers: active count, and how many were added since the 1st of this month (IST). */
-export async function customerCounts(today: string) {
-  const monthStartIst = new Date(`${monthStart(today)}T00:00:00+05:30`);
-  const [active, newThisMonth] = await Promise.all([
-    db.customer.count({ where: { isActive: true } }),
-    db.customer.count({ where: { createdAt: { gte: monthStartIst } } }),
-  ]);
-  return { active, newThisMonth };
-}
-
 /** Money collected (in − refunds, paise) between two business dates, inclusive. Voided payments excluded. */
 async function netCollected(from: string, to: string): Promise<number> {
   const rows = await db.payment.findMany({
@@ -200,7 +190,7 @@ export async function recentRentals(today: string, threshold: number, take = 6) 
 export async function dashboard(today: string) {
   const settings = await db.settings.findUnique({ where: { id: 1 }, select: { longRentalDays: true } });
   const threshold = settings?.longRentalDays ?? 30;
-  const [outAgg, openOrders, overdueOrders, long, day, balances, months, stockNow, rentals, customers, mtd, todayInv, byItem] = await Promise.all([
+  const [outAgg, openOrders, overdueOrders, long, day, balances, months, stockNow, rentals, mtd, todayInv, byItem] = await Promise.all([
     db.issueLine.aggregate({
       where: { status: "ACTIVE", order: { status: "OPEN" } },
       _sum: { quantity: true, qtyReturned: true },
@@ -214,7 +204,6 @@ export async function dashboard(today: string) {
     monthlyCollections(today, 6),
     stock(today, threshold),
     recentRentals(today, threshold),
-    customerCounts(today),
     monthToDate(today),
     todayInvoices(today),
     revenueByItem(today, 6),
@@ -232,7 +221,6 @@ export async function dashboard(today: string) {
     customersOwing,
     openSoFar: money.openSoFar,
     creditHeld: money.creditHeld,
-    customers,
     monthToDate: mtd,
     revenueByItem: byItem,
     months,

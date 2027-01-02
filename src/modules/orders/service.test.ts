@@ -212,7 +212,7 @@ describe("order search", () => {
     const o1 = await order(staff, []);
     const o2 = await order(staff, []);
     const find = async (q: string) =>
-      (await db.rentalOrder.findMany({ where: buildOrderWhere(q, "ALL"), orderBy: { id: "asc" } })).map((o) => o.id);
+      (await db.rentalOrder.findMany({ where: buildOrderWhere(q), orderBy: { id: "asc" } })).map((o) => o.id);
     expect(await find("2")).toEqual([o2.id]);
     expect(await find("0001")).toEqual([o1.id]);
     expect(await find("ORD-2")).toEqual([o2.id]);
@@ -228,7 +228,7 @@ describe("order search", () => {
       data: { orderNo: "ORD/2026-27/0007", customerId: o1.customerId, openedOn: o1.openedOn, createdById: o1.createdById },
     });
     const find = async (q: string) =>
-      (await db.rentalOrder.findMany({ where: buildOrderWhere(q, "ALL"), orderBy: { id: "asc" } })).map((o) => o.id);
+      (await db.rentalOrder.findMany({ where: buildOrderWhere(q), orderBy: { id: "asc" } })).map((o) => o.id);
     expect(await find("7")).toEqual([old.id]);
     expect(await find("ORD-7")).toEqual([old.id]);
     expect(await find("ORD/2026-27/0007")).toEqual([old.id]);

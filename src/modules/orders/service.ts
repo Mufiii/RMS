@@ -5,6 +5,7 @@ import { DomainError } from "@/lib/errors";
 import { can } from "@/lib/permissions";
 import { nextOrderNumber } from "@/lib/sequences";
 import { type Tx, withTx } from "@/lib/tx";
+import { finalizeIfAllBack } from "@/modules/invoices/service";
 import { available, countersOf } from "@/modules/inventory/client-safe";
 import type { IssueLineInput } from "./schema";
 
@@ -237,6 +238,8 @@ export async function voidIssueLine(actor: Actor, input: { lineId: number; reaso
       reason: input.reason,
       summary: { lineId: line.id, product: line.product.name, serial: line.unit?.serialNo, quantity: line.quantity },
     });
+    // Voiding the last piece still out leaves everything accounted for.
+    await finalizeIfAllBack(tx, actor, order);
   });
 }
 

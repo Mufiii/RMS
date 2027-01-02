@@ -6,10 +6,6 @@ import { requireActionPermission } from "@/modules/auth/session";
 import { renderPdf } from "@/modules/print/pdf";
 
 const DOCS: Record<string, { permission: Permission; name: (id: number) => Promise<string | null> }> = {
-  invoice: {
-    permission: "invoice.create",
-    name: async (id) => (await db.invoice.findUnique({ where: { id }, select: { invoiceNo: true } }))?.invoiceNo ?? null,
-  },
   statement: {
     permission: "statement.print",
     name: async (id) => {
@@ -23,7 +19,7 @@ const DOCS: Record<string, { permission: Permission; name: (id: number) => Promi
   },
 };
 
-/** GET /api/pdf/{invoice|statement|receipt}/{id} → the print page as a PDF, e.g. for sharing on WhatsApp. */
+/** GET /api/pdf/{statement|receipt}/{id} → the print page as a PDF, e.g. for sharing on WhatsApp. */
 export async function GET(req: NextRequest, ctx: RouteContext<"/api/pdf/[doc]/[id]">) {
   const { doc, id: rawId } = await ctx.params;
   const spec = DOCS[doc];

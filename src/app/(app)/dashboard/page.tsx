@@ -1,12 +1,12 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { getLocale, getTranslations } from "next-intl/server";
-import { ArrowRight, Boxes, FileText, IndianRupee, Phone, TrendingUp, Users } from "lucide-react";
+import { ArrowRight, Boxes, FileText, IndianRupee, Phone, TrendingUp } from "lucide-react";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PageHeader } from "@/components/page-header";
 import { SlipNo } from "@/components/slip-no";
-import { Pill, StatTile as Tile, type Tone } from "@/components/stat-tile";
+import { Pill, type Tone } from "@/components/stat-tile";
 import { businessToday, formatDate } from "@/lib/dates";
 import { compactINR, formatINR } from "@/lib/money";
 import { requirePagePermission } from "@/modules/auth/session";
@@ -27,6 +27,21 @@ function ViewAll({ href, children }: { href: string; children: ReactNode }) {
         <ArrowRight className="size-3.5" />
       </Link>
     </CardAction>
+  );
+}
+
+/** Headline figure: a muted label with its icon over a large number, the whole card a link. No comparison text. */
+function Kpi({ testId, label, value, href, icon: Icon }: { testId: string; label: string; value: string; href: string; icon: typeof Boxes }) {
+  return (
+    <Link href={href} data-testid={testId} className="group rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+      <Card className="h-full justify-between gap-2 px-4 py-3.5 transition-[box-shadow,translate] duration-200 group-hover:-translate-y-px group-hover:shadow-md">
+        <span className="flex items-start justify-between gap-2">
+          <span className="text-sm font-medium text-muted-foreground">{label}</span>
+          <Icon className="size-4.5 shrink-0 text-muted-foreground" />
+        </span>
+        <span className="text-2xl leading-none font-semibold tracking-tight break-words tabular-nums sm:text-[1.75rem]">{value}</span>
+      </Card>
+    </Link>
   );
 }
 
@@ -77,52 +92,11 @@ export default async function DashboardPage() {
       </PageHeader>
 
       <div className="grid gap-5">
-        <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-5">
-          <Tile
-            compact
-            testId="tile-items"
-            tone="blue"
-            icon={Boxes}
-            label={t("rentalItemsTitle")}
-            value={String(d.stock.owned)}
-            href="/products"
-          />
-          <Tile
-            compact
-            testId="tile-customers"
-            tone="green"
-            icon={Users}
-            label={t("customersTitle")}
-            value={String(d.customers.active)}
-            href="/customers"
-          />
-          <Tile
-            compact
-            testId="tile-active"
-            tone="violet"
-            icon={FileText}
-            label={t("activeRentalsTitle")}
-            value={String(d.openOrders)}
-            href="/orders?status=OPEN"
-          />
-          <Tile
-            compact
-            testId="tile-today"
-            tone="amber"
-            icon={IndianRupee}
-            label={t("todayTitle")}
-            value={formatINR(d.today.net)}
-            href="/payments"
-          />
-          <Tile
-            compact
-            testId="tile-month"
-            tone="red"
-            icon={TrendingUp}
-            label={t("monthTitle")}
-            value={formatINR(d.monthToDate.current)}
-            href="/reports?r=collections"
-          />
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+          <Kpi testId="tile-items" icon={Boxes} label={t("rentalItemsTitle")} value={String(d.stock.owned)} href="/products" />
+          <Kpi testId="tile-active" icon={FileText} label={t("activeRentalsTitle")} value={String(d.openOrders)} href="/orders?status=OPEN" />
+          <Kpi testId="tile-today" icon={IndianRupee} label={t("todayTitle")} value={formatINR(d.today.net)} href="/payments" />
+          <Kpi testId="tile-month" icon={TrendingUp} label={t("monthTitle")} value={formatINR(d.monthToDate.current)} href="/reports?r=collections" />
         </div>
 
         <div className="grid gap-4 lg:grid-cols-3">

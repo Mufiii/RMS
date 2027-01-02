@@ -17,6 +17,13 @@ const CONDITION: Record<string, { tone: Tone; icon: typeof CircleCheck }> = {
   LOST: { tone: "red", icon: CircleX },
 };
 
+/** Activity codes that mention invoices, shown in the words the shop uses now. */
+const ACTION_NAME: Record<string, string> = {
+  INVOICE_CREATE: "CHARGES_FINALIZED",
+  INVOICE_CANCEL: "CHARGES_REOPENED",
+  INVOICE_DISCOUNT: "DISCOUNT",
+};
+
 function Backdated({ label }: { label: string }) {
   return <Pill tone="amber">{label}</Pill>;
 }
@@ -129,7 +136,7 @@ export async function OrderHistory({ order, trail }: { order: Order; trail: Trai
               <li key={String(a.id)} className="grid grid-cols-[9.5rem_1fr] gap-x-3 max-sm:grid-cols-1">
                 <span className="text-muted-foreground tabular-nums">{formatDateTime(a.createdAt)}</span>
                 <span>
-                  <code className="rounded bg-muted px-1.5 py-px text-xs">{a.action}</code> · {a.actor?.fullName ?? "—"}
+                  <code className="rounded bg-muted px-1.5 py-px text-xs">{ACTION_NAME[a.action] ?? a.action}</code> · {a.actor?.fullName ?? "—"}
                   {a.reason && <span className="text-muted-foreground"> — “{a.reason}”</span>}
                 </span>
               </li>

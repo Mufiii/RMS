@@ -20,8 +20,8 @@ const PNG_1PX = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUl
 test("admin edits business details and the long-rental threshold; the dashboard follows", async ({ page }) => {
   await asAdmin(page);
   await page.goto("/settings");
-  await expect(page.getByLabel("Invoices", { exact: true })).toHaveValue("INV");
-  await expect(page.getByText(/^INV\/\d{4}-\d{2}\/0001$/)).toBeVisible(); // live example of the next number
+  await expect(page.getByLabel("Invoices", { exact: true })).toHaveCount(0); // internal numbering only
+  await expect(page.getByText(/^RCP\/\d{4}-\d{2}\/\d{4}$/)).toBeVisible(); // live example of the next number
 
   // Two documents can't share a prefix (receipts and refunds share one number series).
   await page.getByLabel("Refunds", { exact: true }).fill("rcp");
