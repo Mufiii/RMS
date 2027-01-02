@@ -10,9 +10,21 @@ env_file="${RMS_ENV:-/etc/rms/rms.env}"
 log="${RMS_LOG:-/var/log/rms-update.log}"
 release="$app/releases/$tag"
 
-# Losing the terminal must not leave the app stopped half way.
-trap '' HUP PIPE
-exec > >(tee -ia "$log") 2>&1
+# The work runs in its own session, which a closed terminal cannot reach: ignoring SIGHUP
+# is not enough, because Node resets it. This first process only follows the log.
+if [ -z "${RMS_DETACHED:-}" ]; then
+  touch "$log"
+  from=$(($(wc -l <"$log") + 1))
+  RMS_DETACHED=1 setsid bash "$0" "$@" </dev/null >>"$log" 2>&1 &
+  child=$!
+  trap '' HUP PIPE
+  trap 'kill -TERM -- "-$child" 2>/dev/null || true' INT TERM # Ctrl-C still cancels
+  tail -n "+$from" -f --pid="$child" "$log" || true
+  rc=0
+  wait "$child" || rc=$?
+  while kill -0 "$child" 2>/dev/null; do rc=0; wait "$child" || rc=$?; done
+  exit "$rc"
+fi
 echo "=== $(date -Is) update to $tag"
 
 # Runs a command as the app user, inside a folder, with the app's environment.

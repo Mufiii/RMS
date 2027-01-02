@@ -141,7 +141,8 @@ sudo /opt/rms/current/deploy/update.sh <tag>
 
 It builds the new release while the old one serves, stops the app, backs up, applies migrations,
 switches over and checks `/api/health`. A failure or Ctrl-C after the stop goes back to the previous
-release; a dropped SSH session does not stop the run. Output is kept in `/var/log/rms-update.log`.
+release; a dropped SSH session does not stop the run (reconnect and follow it with
+`tail -f /var/log/rms-update.log`).
 Changes to the files in `deploy/*.service`, `*.timer` or the Caddyfile are not applied by the script:
 copy them again when a release changes them. Delete old folders in `/opt/rms/releases` now and then.
 
