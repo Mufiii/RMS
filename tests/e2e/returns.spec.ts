@@ -127,6 +127,14 @@ test("'Return all' finishes the order and the next step changes", async ({ page 
 test("admin voids a wrong return: items go back out and stock is reversed", async ({ page }) => {
   await asAdmin(page);
   await openOrder(page, "1");
+  // A refused void must keep the chosen record, not jump back to the first one.
+  const chosen = page.getByLabel("Return", { exact: true });
+  await chosen.selectOption({ index: 1 });
+  const value = await chosen.inputValue();
+  await page.getByLabel("Reason", { exact: true }).first().fill("   ");
+  await page.getByRole("button", { name: "Void return" }).click();
+  await expect(page.getByText("Please enter a reason (at least 3 characters)")).toBeVisible();
+  await expect(chosen).toHaveValue(value);
   await page.getByLabel("Return", { exact: true }).selectOption({ index: 0 }); // the first (mixed) return
   await page.getByLabel("Reason", { exact: true }).first().fill("Counted wrongly");
   await page.getByRole("button", { name: "Void return" }).click();

@@ -1,3 +1,4 @@
+import { once } from "@/lib/idempotency";
 import type { Role } from "@/generated/prisma/enums";
 import { writeAudit } from "@/lib/audit";
 import { addDays, businessToday, fromDbDate, isIsoDate, toDbDate } from "@/lib/dates";
@@ -154,53 +155,59 @@ async function issueItemsTx(
 export async function createOrder(
   actor: Actor,
   input: { customerId: number; siteAddress: string | null; notes: string | null; date: string | null; lines: IssueLineInput[] },
+  requestId?: string,
 ) {
-  return withTx(async (tx) => {
-    // FOR SHARE: blocks a concurrent deactivation of this customer until we commit.
-    const c = await tx.$queryRaw<{ id: number; is_active: boolean; name: string }[]>`
-      SELECT id, is_active, name FROM "customers" WHERE id = ${input.customerId} FOR SHARE`;
-    if (c.length === 0) throw new DomainError("customers.notFound");
-    if (!c[0].is_active) throw new DomainError("orders.customerInactive", { name: c[0].name });
+  return withTx((tx) =>
+    once(tx, requestId, ["order", actor.id, input], (id) => tx.rentalOrder.findUniqueOrThrow({ where: { id } }), async () => {
+      // FOR SHARE: blocks a concurrent deactivation of this customer until we commit.
+      const c = await tx.$queryRaw<{ id: number; is_active: boolean; name: string }[]>`
+        SELECT id, is_active, name FROM "customers" WHERE id = ${input.customerId} FOR SHARE`;
+      if (c.length === 0) throw new DomainError("customers.notFound");
+      if (!c[0].is_active) throw new DomainError("orders.customerInactive", { name: c[0].name });
 
-    const when = resolveEntryDate(actor, input.date);
-    const settings = await tx.settings.findUnique({ where: { id: 1 }, select: { orderPrefix: true } });
-    const orderNo = await nextOrderNumber(tx, settings?.orderPrefix ?? "ORD");
-    const order = await tx.rentalOrder.create({
-      data: {
-        orderNo,
-        customerId: input.customerId,
-        siteAddress: input.siteAddress,
-        notes: input.notes,
-        openedOn: toDbDate(when.date),
-        createdById: actor.id,
-      },
-    });
-    await writeAudit(tx, {
-      actorId: actor.id,
-      action: "ORDER_CREATE",
-      entity: "order",
-      entityId: order.id,
-      summary: { orderNo, customerId: input.customerId, openedOn: when.date, backdated: when.isBackdated },
-    });
-    if (input.lines.length > 0) await issueItemsTx(tx, actor, order.id, when, null, input.lines);
-    return order;
-  });
+      const when = resolveEntryDate(actor, input.date);
+      const settings = await tx.settings.findUnique({ where: { id: 1 }, select: { orderPrefix: true } });
+      const orderNo = await nextOrderNumber(tx, settings?.orderPrefix ?? "ORD");
+      const order = await tx.rentalOrder.create({
+        data: {
+          orderNo,
+          customerId: input.customerId,
+          siteAddress: input.siteAddress,
+          notes: input.notes,
+          openedOn: toDbDate(when.date),
+          createdById: actor.id,
+        },
+      });
+      await writeAudit(tx, {
+        actorId: actor.id,
+        action: "ORDER_CREATE",
+        entity: "order",
+        entityId: order.id,
+        summary: { orderNo, customerId: input.customerId, openedOn: when.date, backdated: when.isBackdated },
+      });
+      if (input.lines.length > 0) await issueItemsTx(tx, actor, order.id, when, null, input.lines);
+      return order;
+    }),
+  );
 }
 
 /** Adds items to an open order later (a new issue with its own date). */
 export async function issueItems(
   actor: Actor,
   input: { orderId: number; date: string | null; notes: string | null; lines: IssueLineInput[] },
+  requestId?: string,
 ) {
-  return withTx(async (tx) => {
-    const order = await lockOrder(tx, input.orderId);
-    if (order.status !== "OPEN") throw new DomainError("orders.notOpen");
-    const when = resolveEntryDate(actor, input.date);
-    if (when.date < fromDbDate(order.openedOn)) {
-      throw new DomainError("orders.issueBeforeOpen", { date: fromDbDate(order.openedOn) });
-    }
-    return issueItemsTx(tx, actor, order.id, when, input.notes, input.lines);
-  });
+  return withTx((tx) =>
+    once(tx, requestId, ["issue", actor.id, input], (id) => tx.issue.findUniqueOrThrow({ where: { id } }), async () => {
+      const order = await lockOrder(tx, input.orderId);
+      if (order.status !== "OPEN") throw new DomainError("orders.notOpen");
+      const when = resolveEntryDate(actor, input.date);
+      if (when.date < fromDbDate(order.openedOn)) {
+        throw new DomainError("orders.issueBeforeOpen", { date: fromDbDate(order.openedOn) });
+      }
+      return issueItemsTx(tx, actor, order.id, when, input.notes, input.lines);
+    }),
+  );
 }
 
 /**

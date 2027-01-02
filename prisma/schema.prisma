@@ -500,3 +500,13 @@ model Payment {
   @@index([invoiceId])
   @@map("payments")
 }
+
+/// A submitted money or stock form, so that a repeat returns the first result (src/lib/idempotency.ts).
+model RequestKey {
+  id          String   @id @db.Uuid
+  fingerprint String
+  resultId    Int?     @map("result_id")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("request_keys")
+}

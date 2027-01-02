@@ -1,3 +1,4 @@
+import { once } from "@/lib/idempotency";
 import type { PaymentType } from "@/generated/prisma/enums";
 import { writeAudit } from "@/lib/audit";
 import { businessToday, toDbDate } from "@/lib/dates";
@@ -77,30 +78,34 @@ async function insertPayment(tx: Tx, actor: Actor, order: { id: number; customer
  * ADVANCE and is not limited. After it, it is a PAYMENT and can't exceed the
  * balance due. Always dated today.
  */
-export async function recordPayment(actor: Actor, input: MoneyInput) {
-  return withTx(async (tx) => {
-    const order = await lockOrder(tx, input.orderId);
-    if (order.status === "CANCELLED") throw new DomainError("payments.orderCancelled");
-    const m = await moneyOf(tx, order.id);
-    if (m.invoiceTotal === null) return insertPayment(tx, actor, order, "ADVANCE", input);
-    const due = balance(m.invoiceTotal, [m.received], [m.refunded]);
-    if (due <= 0) throw new DomainError("payments.nothingDue");
-    if (toPaise(input.amount) > due) throw new DomainError("payments.moreThanDue", { due: formatINR(due) });
-    return insertPayment(tx, actor, order, "PAYMENT", input);
-  });
+export async function recordPayment(actor: Actor, input: MoneyInput, requestId?: string) {
+  return withTx((tx) =>
+    once(tx, requestId, ["payment", actor.id, input], (id) => tx.payment.findUniqueOrThrow({ where: { id } }), async () => {
+      const order = await lockOrder(tx, input.orderId);
+      if (order.status === "CANCELLED") throw new DomainError("payments.orderCancelled");
+      const m = await moneyOf(tx, order.id);
+      if (m.invoiceTotal === null) return insertPayment(tx, actor, order, "ADVANCE", input);
+      const due = balance(m.invoiceTotal, [m.received], [m.refunded]);
+      if (due <= 0) throw new DomainError("payments.nothingDue");
+      if (toPaise(input.amount) > due) throw new DomainError("payments.moreThanDue", { due: formatINR(due) });
+      return insertPayment(tx, actor, order, "PAYMENT", input);
+    }),
+  );
 }
 
 /** Refund of an excess: only once the final invoice exists, and never more than the excess. */
-export async function recordRefund(actor: Actor, input: MoneyInput) {
-  return withTx(async (tx) => {
-    const order = await lockOrder(tx, input.orderId);
-    const m = await moneyOf(tx, order.id);
-    if (m.invoiceTotal === null) throw new DomainError("payments.refundNeedsInvoice");
-    const excess = -balance(m.invoiceTotal, [m.received], [m.refunded]);
-    if (excess <= 0) throw new DomainError("payments.noExcess");
-    if (toPaise(input.amount) > excess) throw new DomainError("payments.refundTooLarge", { max: formatINR(excess) });
-    return insertPayment(tx, actor, order, "REFUND", input);
-  });
+export async function recordRefund(actor: Actor, input: MoneyInput, requestId?: string) {
+  return withTx((tx) =>
+    once(tx, requestId, ["refund", actor.id, input], (id) => tx.payment.findUniqueOrThrow({ where: { id } }), async () => {
+      const order = await lockOrder(tx, input.orderId);
+      const m = await moneyOf(tx, order.id);
+      if (m.invoiceTotal === null) throw new DomainError("payments.refundNeedsInvoice");
+      const excess = -balance(m.invoiceTotal, [m.received], [m.refunded]);
+      if (excess <= 0) throw new DomainError("payments.noExcess");
+      if (toPaise(input.amount) > excess) throw new DomainError("payments.refundTooLarge", { max: formatINR(excess) });
+      return insertPayment(tx, actor, order, "REFUND", input);
+    }),
+  );
 }
 
 /**

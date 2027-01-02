@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
@@ -206,6 +207,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
       {/* Kept after the order settles, so "Return recorded" survives the last return. */}
       {!isCancelled && can(me.role, "return.create") && (
         <ReturnDialog
+          requestId={randomUUID()}
           orderId={order.id}
           orderNo={order.orderNo}
           lines={returnable}
@@ -315,6 +317,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
 
             {canIssue && (
               <IssueForm
+                requestId={randomUUID()}
                 orderId={order.id}
                 products={products}
                 canBackdate={can(me.role, "date.backdate")}
@@ -341,8 +344,8 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
           )}
           {(canPay || canRefund) && (
             <div className="grid min-w-0 gap-5">
-              {canPay && <PaymentForm orderId={order.id} isAdvance={!liveInvoice} due={liveInvoice ? formatINR(balance) : null} />}
-              {canRefund && <RefundForm orderId={order.id} excess={formatINR(-balance)} />}
+              {canPay && <PaymentForm orderId={order.id} requestId={randomUUID()} isAdvance={!liveInvoice} due={liveInvoice ? formatINR(balance) : null} />}
+              {canRefund && <RefundForm orderId={order.id} requestId={randomUUID()} excess={formatINR(-balance)} />}
             </div>
           )}
         </div>

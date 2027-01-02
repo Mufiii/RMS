@@ -1,5 +1,6 @@
 "use server";
 
+import { readRequestId } from "@/lib/idempotency";
 import { revalidatePath } from "next/cache";
 import { getTranslations } from "next-intl/server";
 import { errorState, formValues, zodFieldErrors, type FormState } from "@/lib/action";
@@ -21,7 +22,7 @@ export async function adjustQuantityAction(_prev: FormState, formData: FormData)
     const actor = await requireActionPermission("stock.adjust");
     const parsed = quantityAdjustSchema.safeParse(Object.fromEntries(formData));
     if (!parsed.success) return { ok: false, fieldErrors: await zodFieldErrors(parsed.error), values };
-    await adjustQuantity(actor, parsed.data);
+    await adjustQuantity(actor, parsed.data, readRequestId(formData));
     return done(parsed.data.productId, "adjusted");
   } catch (e) {
     return errorState(e, values);

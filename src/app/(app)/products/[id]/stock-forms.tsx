@@ -12,7 +12,7 @@ import { addUnitsAction, adjustQuantityAction, unitActionAction } from "@/module
 import { toggleProductAction } from "@/modules/products/actions";
 
 /** Quantity products: one form for every manual movement. */
-export function AdjustQuantityForm({ productId }: { productId: number }) {
+export function AdjustQuantityForm({ productId, requestId }: { productId: number; requestId: string }) {
   const t = useTranslations("stock");
   const [state, action] = useActionState(adjustQuantityAction, initialFormState);
   const formKey = useSuccessKey(state);
@@ -26,6 +26,7 @@ export function AdjustQuantityForm({ productId }: { productId: number }) {
       <CardContent>
         <form key={formKey} action={action} onReset={keepValues} className="grid gap-4">
           <input type="hidden" name="productId" value={productId} />
+          <input type="hidden" name="requestId" value={requestId} />
           <FormMessage message={state.message} ok={state.ok} />
           <SelectField
             label={t("type")}

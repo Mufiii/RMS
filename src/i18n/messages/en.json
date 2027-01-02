@@ -176,6 +176,10 @@
     "daysInvalid": "Enter a whole number of days from 1 to 365"
   },
   "errors": {
+    "request": {
+      "alreadySaved": "This form was already saved once, so nothing new was recorded. Reload the page, check the entry, then try again.",
+      "invalid": "Reload the page and try again."
+    },
     "unexpected": "Something went wrong. Please try again.",
     "forbidden": "You do not have permission to do this.",
     "auth": {

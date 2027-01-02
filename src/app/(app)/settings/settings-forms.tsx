@@ -3,7 +3,7 @@
 import { useActionState, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, FormMessage, SubmitButton } from "@/components/form";
+import { Field, FormMessage, SubmitButton, keepValues } from "@/components/form";
 import { Label } from "@/components/ui/label";
 import { initialFormState } from "@/lib/form-state";
 import { formatOrderNo } from "@/lib/order-number";
@@ -63,7 +63,7 @@ export function SettingsForm({ initial, fiscalYear }: { initial: SettingsValues;
       : `${(prefixes[k] || "…").toUpperCase()}/${fiscalYear}/0001`;
 
   return (
-    <form action={action} className="grid gap-4">
+    <form action={action} onReset={keepValues} className="grid gap-4">
       <FormMessage message={state.message} ok={state.ok} />
 
       <Card>

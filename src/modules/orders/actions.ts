@@ -1,5 +1,6 @@
 "use server";
 
+import { readRequestId } from "@/lib/idempotency";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
@@ -23,7 +24,7 @@ export async function createOrderAction(_prev: FormState, formData: FormData): P
     const parsed = createOrderSchema.safeParse(Object.fromEntries(formData));
     if (!parsed.success) return { ok: false, fieldErrors: await zodFieldErrors(parsed.error), values };
     if (parsed.data.lines.length > 0) await requireActionPermission("issue.create");
-    id = (await createOrder(actor, parsed.data)).id;
+    id = (await createOrder(actor, parsed.data, readRequestId(formData))).id;
   } catch (e) {
     return errorState(e, values);
   }
@@ -37,7 +38,7 @@ export async function issueItemsAction(_prev: FormState, formData: FormData): Pr
     const actor = await requireActionPermission("issue.create");
     const parsed = issueItemsSchema.safeParse(Object.fromEntries(formData));
     if (!parsed.success) return { ok: false, fieldErrors: await zodFieldErrors(parsed.error), values };
-    await issueItems(actor, parsed.data);
+    await issueItems(actor, parsed.data, readRequestId(formData));
     refresh(parsed.data.orderId);
     return { ok: true, message: (await getTranslations("orders"))("issued"), nonce: Date.now() };
   } catch (e) {

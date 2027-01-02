@@ -5,7 +5,7 @@ import { useActionState } from "react";
 import { useTranslations } from "next-intl";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Field, FormMessage, SelectField, SubmitButton } from "@/components/form";
+import { Field, FormMessage, SelectField, SubmitButton, keepValues } from "@/components/form";
 import { initialFormState } from "@/lib/form-state";
 import { createUserAction } from "@/modules/users/actions";
 
@@ -17,7 +17,7 @@ export function NewUserForm() {
   return (
     <Card className="max-w-3xl">
       <CardContent>
-        <form action={action} className="grid gap-4">
+        <form action={action} onReset={keepValues} className="grid gap-4">
           <FormMessage message={state.message} />
           <Field label={t("users.fullName")} name="fullName" required defaultValue={v.fullName} error={err.fullName} />
           <Field

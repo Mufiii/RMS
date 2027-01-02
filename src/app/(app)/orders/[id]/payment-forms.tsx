@@ -4,7 +4,7 @@ import { useActionState, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useFlashMessage } from "@/components/flash";
-import { Field, FormMessage, SelectField, SubmitButton } from "@/components/form";
+import { Field, FormMessage, keepValues, SelectField, SubmitButton, useSuccessKey } from "@/components/form";
 import { initialFormState, type FormState } from "@/lib/form-state";
 import { recordPaymentAction, recordRefundAction, voidPaymentAction } from "@/modules/payments/actions";
 import { PAYMENT_MODES } from "@/modules/payments/schema";
@@ -53,7 +53,7 @@ function MoneyFields({ state }: { state: FormState }) {
 }
 
 /** Advance (no invoice yet) or payment against the final invoice; the server decides which. */
-export function PaymentForm({ orderId, isAdvance, due }: { orderId: number; isAdvance: boolean; due: string | null }) {
+export function PaymentForm({ orderId, requestId, isAdvance, due }: { orderId: number; requestId: string; isAdvance: boolean; due: string | null }) {
   const t = useTranslations("payments");
   const [state, action] = useActionState(recordPaymentAction, initialFormState);
   const formKey = useResponseKey(state);
@@ -66,6 +66,7 @@ export function PaymentForm({ orderId, isAdvance, due }: { orderId: number; isAd
       <CardContent>
         <form key={formKey} action={action} className="grid gap-4">
           <input type="hidden" name="orderId" value={orderId} />
+          <input type="hidden" name="requestId" value={requestId} />
           <FormMessage message={state.message} ok={state.ok} />
           <MoneyFields state={state} />
           <SubmitButton className="justify-self-start">{t("save")}</SubmitButton>
@@ -75,7 +76,7 @@ export function PaymentForm({ orderId, isAdvance, due }: { orderId: number; isAd
   );
 }
 
-export function RefundForm({ orderId, excess }: { orderId: number; excess: string }) {
+export function RefundForm({ orderId, requestId, excess }: { orderId: number; requestId: string; excess: string }) {
   const t = useTranslations("payments");
   const [state, action] = useActionState(recordRefundAction, initialFormState);
   const formKey = useResponseKey(state);
@@ -88,6 +89,7 @@ export function RefundForm({ orderId, excess }: { orderId: number; excess: strin
       <CardContent>
         <form key={formKey} action={action} className="grid gap-4">
           <input type="hidden" name="orderId" value={orderId} />
+          <input type="hidden" name="requestId" value={requestId} />
           <FormMessage message={state.message} ok={state.ok} />
           <MoneyFields state={state} />
           <SubmitButton className="justify-self-start">{t("refund")}</SubmitButton>
@@ -100,6 +102,7 @@ export function RefundForm({ orderId, excess }: { orderId: number; excess: strin
 export function VoidPaymentForm({ orderId, payments }: { orderId: number; payments: { id: number; label: string }[] }) {
   const t = useTranslations("payments");
   const [state, action] = useActionState(voidPaymentAction, initialFormState);
+  const successKey = useSuccessKey(state);
   const message = useFlashMessage(state);
   if (payments.length === 0 && !message) return null;
   return (
@@ -109,7 +112,7 @@ export function VoidPaymentForm({ orderId, payments }: { orderId: number; paymen
         <p className="text-[13px] text-muted-foreground">{t("voidHint")}</p>
       </header>
       <div>
-        <form key={state.nonce ?? "form"} action={action} className="grid gap-4">
+        <form key={successKey} action={action} onReset={keepValues} className="grid gap-4">
           <input type="hidden" name="orderId" value={orderId} />
           <FormMessage message={message} ok={state.ok} />
           {payments.length > 0 && (

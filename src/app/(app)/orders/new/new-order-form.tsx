@@ -12,11 +12,13 @@ import { type EditorProduct, ItemsEditor } from "../items-editor";
 
 export function NewOrderForm({
   customer,
+  requestId,
   products,
   canBackdate,
   today,
 }: {
   customer: { id: number; name: string; phone: string; address: string | null };
+  requestId: string;
   products: EditorProduct[];
   canBackdate: boolean;
   today: string;
@@ -31,6 +33,7 @@ export function NewOrderForm({
       <CardContent>
         <form action={action} onReset={keepValues} className="grid gap-4">
           <input type="hidden" name="customerId" value={customer.id} />
+          <input type="hidden" name="requestId" value={requestId} />
           <FormMessage message={state.message} />
 
           <div className="flex items-start justify-between gap-3 rounded-lg bg-muted/50 p-3">

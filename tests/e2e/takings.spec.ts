@@ -96,6 +96,15 @@ test("admin voids a payment, gives a discount, and the excess is refunded", asyn
   await ok(page, "Refund recorded — voucher RFD/");
   await expect(summary(page)).toContainText("Fully paid");
   await expect(page.getByRole("button", { name: "Record refund" })).toHaveCount(0);
+
+  // A refused void must keep the chosen record, not jump back to the first one.
+  const chosen = page.getByLabel("Payment", { exact: true });
+  await chosen.selectOption({ index: 1 });
+  const value = await chosen.inputValue();
+  await page.getByLabel("Reason", { exact: true }).last().fill("   ");
+  await page.getByRole("button", { name: "Void payment" }).click();
+  await expect(page.getByText("Please enter a reason (at least 3 characters)")).toBeVisible();
+  await expect(chosen).toHaveValue(value);
 });
 
 test("the Payments page shows the day's totals, and the transactions can be filtered", async ({ page }) => {

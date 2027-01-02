@@ -1,5 +1,6 @@
 "use server";
 
+import { readRequestId } from "@/lib/idempotency";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
@@ -22,7 +23,7 @@ async function money(kind: "payment" | "refund", formData: FormData): Promise<Fo
     const actor = await requireActionPermission(kind === "refund" ? "refund.create" : "payment.create");
     const parsed = moneySchema.safeParse(Object.fromEntries(formData));
     if (!parsed.success) return { ok: false, fieldErrors: await zodFieldErrors(parsed.error), values };
-    saved = await (kind === "refund" ? recordRefund : recordPayment)(actor, parsed.data);
+    saved = await (kind === "refund" ? recordRefund : recordPayment)(actor, parsed.data, readRequestId(formData));
   } catch (e) {
     return errorState(e, values);
   }

@@ -39,6 +39,7 @@ function closeDialog() {
 /** Stays on the page while the order is open, so "Return recorded" outlives the popup. */
 export function ReturnDialog({
   orderId,
+  requestId,
   orderNo,
   lines,
   canBackdate,
@@ -46,6 +47,7 @@ export function ReturnDialog({
   total,
 }: {
   orderId: number;
+  requestId: string;
   orderNo: string;
   lines: ReturnableLine[];
   canBackdate: boolean;
@@ -89,7 +91,7 @@ export function ReturnDialog({
             </span>
           </DialogHeader>
           <ReturnFields
-            orderId={orderId}
+            orderId={orderId} requestId={requestId}
             lines={lines}
             canBackdate={canBackdate}
             today={today}
@@ -107,6 +109,7 @@ export function ReturnDialog({
 /** Mounted each time the popup opens, so it always starts empty. */
 function ReturnFields({
   orderId,
+  requestId,
   lines,
   canBackdate,
   today,
@@ -116,6 +119,7 @@ function ReturnFields({
   error,
 }: {
   orderId: number;
+  requestId: string;
   lines: ReturnableLine[];
   canBackdate: boolean;
   today: string;
@@ -156,6 +160,7 @@ function ReturnFields({
   return (
     <form onSubmit={submit} className="grid gap-4">
       <input type="hidden" name="orderId" value={orderId} />
+      <input type="hidden" name="requestId" value={requestId} />
       <input type="hidden" name="entries" value={JSON.stringify(entries)} />
       <FormMessage message={error?.message} ok={false} />
 

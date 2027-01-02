@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
@@ -114,7 +115,7 @@ export default async function ProductPage({ params, searchParams }: PageProps<"/
           </Card>
         )}
 
-        {canAdjust && p.tracking === "QUANTITY" && <AdjustQuantityForm productId={p.id} />}
+        {canAdjust && p.tracking === "QUANTITY" && <AdjustQuantityForm productId={p.id} requestId={randomUUID()} />}
         {canAdjust && p.tracking === "SERIALISED" && (
           <>
             <AddUnitsForm productId={p.id} />

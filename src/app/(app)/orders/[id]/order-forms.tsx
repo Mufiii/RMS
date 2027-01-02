@@ -11,12 +11,14 @@ import { type EditorProduct, ItemsEditor } from "../items-editor";
 
 export function IssueForm({
   orderId,
+  requestId,
   products,
   canBackdate,
   today,
   minDate,
 }: {
   orderId: number;
+  requestId: string;
   products: EditorProduct[];
   canBackdate: boolean;
   today: string;
@@ -38,6 +40,7 @@ export function IssueForm({
         {/* Remount after success so the editor starts empty again. */}
         <form key={formKey} action={action} onReset={keepValues} className="grid gap-4">
           <input type="hidden" name="orderId" value={orderId} />
+          <input type="hidden" name="requestId" value={requestId} />
           <FormMessage message={message} ok={state.ok} />
           <ItemsEditor products={products} error={err.lines} />
           <Field label={t("issueNotes")} name="notes" maxLength={500} defaultValue={v.notes} error={err.notes} />

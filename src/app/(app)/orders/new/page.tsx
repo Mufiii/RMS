@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { Plus, Search } from "lucide-react";
@@ -98,6 +99,7 @@ export default async function NewOrderPage({ searchParams }: PageProps<"/orders/
     <>
       <PageHeader title={t("new")} back={{ href: "/orders", label: t("title") }} />
       <NewOrderForm
+        requestId={randomUUID()}
         customer={{ id: customer.id, name: customer.name, phone: formatPhone(customer.phone), address: customer.address }}
         products={products}
         canBackdate={can(me.role, "date.backdate")}
