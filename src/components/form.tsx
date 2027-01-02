@@ -1,6 +1,6 @@
 "use client";
 
-import { type ComponentProps, type ReactNode, useId } from "react";
+import { type ComponentProps, type FormEvent, type ReactNode, useId, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { CircleAlert } from "lucide-react";
 import { Notice } from "@/components/notice";
@@ -8,6 +8,21 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
+import type { FormState } from "@/lib/form-state";
+
+/**
+ * React resets a <form action> after every response, refusals included: selects jump back to their
+ * first option and the next submit records something else. Use as `onReset` to keep what was chosen.
+ * To empty a form after success, remount it with `useSuccessKey`.
+ */
+export const keepValues = (e: FormEvent) => e.preventDefault();
+
+/** A `key` that changes only when an action succeeds, never on a refusal. */
+export function useSuccessKey(state: FormState): number {
+  const [key, setKey] = useState(0);
+  if (state.nonce && state.nonce !== key) setKey(state.nonce);
+  return key;
+}
 
 /** Label + input + translated error, wired for server-action forms. */
 export function Field({

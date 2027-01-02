@@ -839,6 +839,8 @@
     "downloadPdf": "Download PDF"
   },
   "print": {
+    "pdfFailed": "The PDF could not be made.",
+    "openPrintView": "Open the print view instead",
     "print": "Print",
     "pdf": "PDF",
     "statement": "Statement",
@@ -1056,6 +1058,8 @@
     "discountsLine": "Discounts"
   },
   "settings": {
+    "lastBackup": "Last backup: {date}",
+    "noBackup": "No backup has been recorded.",
     "title": "Settings",
     "subtitle": "What prints on statements and receipts, document numbers and the dashboard.",
     "lastChange": "Last changed by {name} on {date}",

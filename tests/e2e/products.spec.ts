@@ -56,11 +56,14 @@ test("quantity product: opening stock, repair, write-off and their limits", asyn
   await expect(tile(page, "In repair")).toHaveText("10");
   await expect(tile(page, "Available")).toHaveText("90");
 
+  // A fresh load: a refusal must not silently switch the type back to the first option.
+  await page.reload();
   await page.getByLabel("Type").selectOption("WRITE_OFF");
   await page.getByLabel("Quantity").fill("95");
   await page.getByLabel("Reason", { exact: true }).fill("Rusted");
   await page.getByRole("button", { name: "Record" }).click();
   await fail(page, "Only 90 available");
+  await expect(page.getByLabel("Type")).toHaveValue("WRITE_OFF");
 
   await page.getByLabel("Quantity").fill("5");
   await page.getByLabel("Reason", { exact: true }).fill("Rusted");

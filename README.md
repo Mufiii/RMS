@@ -17,7 +17,8 @@ npm run dev                      # http://localhost:3000
 ```
 
 Log in with `SEED_ADMIN_USERNAME` / `SEED_ADMIN_PASSWORD`. You'll be asked to choose a new password.
-With `SEED_DEV_DATA=true` there is also a demo staff user, `staff` / `staff1234`.
+With `SEED_DEV_DATA=true` there is also a demo staff user, `staff` / `staff1234` (development only; the seed
+refuses it on a live server). Production setup, backups and updates: [`docs/04-deployment.md`](docs/04-deployment.md).
 
 ## Checks
 

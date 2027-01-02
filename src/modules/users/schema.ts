@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@/modules/auth/constants";
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, USERNAME_MAX_LENGTH } from "@/modules/auth/constants";
 
 // Messages are translation keys under `validation.*`.
 const username = z
@@ -7,7 +7,7 @@ const username = z
   .trim()
   .toLowerCase()
   .min(3, "validation.usernameLength")
-  .max(32, "validation.usernameLength")
+  .max(USERNAME_MAX_LENGTH, "validation.usernameLength")
   .regex(/^[a-z0-9._-]+$/, "validation.usernameChars");
 
 const fullName = z.string().trim().min(1, "validation.required").max(100, "validation.tooLong");

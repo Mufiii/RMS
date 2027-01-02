@@ -1,0 +1,16 @@
+[Unit]
+Description=Rental Management System
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+User=rms
+WorkingDirectory=/opt/rms/current
+EnvironmentFile=/etc/rms/rms.env
+# Loopback only: Caddy is the one way in, so X-Forwarded-For cannot be forged.
+ExecStart=/usr/bin/npm start -- -H 127.0.0.1 -p 3000
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,6 @@
+# Replace with the shop's domain. Caddy gets and renews the certificate itself.
+rent.example.in {
+	reverse_proxy 127.0.0.1:3000 {
+		header_up X-Forwarded-For {remote_host}
+	}
+}

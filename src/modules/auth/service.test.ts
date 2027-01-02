@@ -30,16 +30,34 @@ describe("login", () => {
     expect(await code(login("old", "secret123", "ip3"))).toBe("auth.invalid");
   });
 
-  it("locks a username after 5 failures, even with the right password", async () => {
+  it("locks a username from one address after 5 failures, even with the right password", async () => {
     await makeUser({ username: "ravi", password: "secret123" });
-    for (let i = 0; i < 5; i++) await code(login("ravi", "bad", `ip${i}`));
-    expect(await code(login("ravi", "secret123", "fresh-ip"))).toBe("auth.locked");
+    for (let i = 0; i < 5; i++) await code(login("ravi", "bad", "9.9.9.9"));
+    expect(await code(login("ravi", "secret123", "9.9.9.9"))).toBe("auth.locked");
   });
 
-  it("locks an IP after 5 failures across usernames", async () => {
+  it("does not let a stranger's guesses lock the user out from their own address", async () => {
     await makeUser({ username: "ravi", password: "secret123" });
-    for (let i = 0; i < 5; i++) await code(login(`guess${i}`, "bad", "9.9.9.9"));
+    for (let i = 0; i < 5; i++) await code(login("ravi", "bad", "6.6.6.6"));
+    expect(await code(login("ravi", "secret123", "1.1.1.1"))).toBe("ok");
+  });
+
+  it("locks an address after 20 failures across usernames, and a success does not reset the count", async () => {
+    await makeUser({ username: "ravi", password: "secret123" });
+    for (let i = 0; i < 19; i++) await code(login(`guess${i}`, "bad", "9.9.9.9"));
+    expect(await code(login("ravi", "secret123", "9.9.9.9"))).toBe("ok");
+    await code(login("guess19", "bad", "9.9.9.9"));
     expect(await code(login("ravi", "secret123", "9.9.9.9"))).toBe("auth.locked");
+  });
+
+  it("locks a username after 100 failures spread over many addresses", async () => {
+    for (let i = 0; i < 100; i++) await code(login("ghost", "bad", `ip${i}`));
+    expect(await code(login("ghost", "bad", "fresh-ip"))).toBe("auth.locked");
+  }, 60_000);
+
+  it("refuses an over-long username without auditing or hashing it", async () => {
+    expect(await code(login("x".repeat(33), "bad", "ip"))).toBe("auth.invalid");
+    expect(await db.auditLog.count()).toBe(0);
   });
 
   it("parallel wrong-password attempts can't all slip past the lock", async () => {

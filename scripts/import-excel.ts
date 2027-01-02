@@ -4,9 +4,10 @@
  * Users, settings and the audit log are kept; one DATA_IMPORT audit row is added.
  *
  *   npx tsx scripts/import-excel.ts "<path to xlsx>" --dry-run   # show what would happen
- *   npx tsx scripts/import-excel.ts "<path to xlsx>" --confirm   # wipe and import (one transaction)
+ *   npx tsx scripts/import-excel.ts "<path to xlsx>" --confirm --database=<name>   # wipe and import (one transaction)
  *
- * Uses DATABASE_URL (set it to the test database first to rehearse).
+ * Uses DATABASE_URL. Go-live runs once, on a newly migrated and seeded database: it refuses
+ * when orders, payments or an earlier import exist. Take a backup first (deploy/backup.sh).
  * Customer data is read from the file at run time and never stored in the repo.
  */
 import "dotenv/config";
@@ -15,6 +16,7 @@ import { inflateRawSync } from "node:zlib";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { isValidPhone, normalizePhone } from "../src/modules/customers/phone";
+import { DEMO_STAFF, importRefusals } from "./guards";
 
 // ---------- minimal .xlsx reader (zip + sheet XML) ----------
 
@@ -307,9 +309,10 @@ function plan(path: string) {
 // ---------- run ----------
 
 async function main() {
-  const [path, flag] = process.argv.slice(2);
+  const [path, flag, ...rest] = process.argv.slice(2);
+  const confirmedDatabase = rest.find((a) => a.startsWith("--database="))?.slice("--database=".length);
   if (!path || !["--dry-run", "--confirm"].includes(flag ?? "")) {
-    throw new Error('Usage: tsx scripts/import-excel.ts "<file.xlsx>" --dry-run | --confirm');
+    throw new Error('Usage: tsx scripts/import-excel.ts "<file.xlsx>" --dry-run | --confirm --database=<name>');
   }
   const p = plan(path);
   const dbName = new URL(process.env.DATABASE_URL!).pathname.slice(1);
@@ -326,10 +329,21 @@ async function main() {
     console.log("Problems:\n  " + p.problems.join("\n  "));
     throw new Error("Fix the problems above first; nothing was changed.");
   }
-  if (flag === "--dry-run") return;
 
   const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }) });
   try {
+    const refusals = importRefusals({
+      database: dbName,
+      confirmedDatabase,
+      orders: await db.rentalOrder.count(),
+      payments: await db.payment.count(),
+      earlierImports: await db.auditLog.count({ where: { action: "DATA_IMPORT" } }),
+      activeDemoUsers: await db.user.count({ where: { ...DEMO_STAFF, isActive: true } }),
+    });
+    if (refusals.length) console.log("Will refuse to import:\n  " + refusals.join("\n  "));
+    if (flag === "--dry-run") return;
+    if (refusals.length) throw new Error("Nothing was changed.");
+
     const admin = await db.user.findFirst({ where: { role: "ADMIN", isActive: true }, orderBy: { id: "asc" } });
     if (!admin) throw new Error("No active admin user to record the import against.");
 

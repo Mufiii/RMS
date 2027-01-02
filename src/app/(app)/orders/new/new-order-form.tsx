@@ -5,7 +5,7 @@ import { useActionState } from "react";
 import { useTranslations } from "next-intl";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Field, FormMessage, SubmitButton } from "@/components/form";
+import { Field, FormMessage, keepValues, SubmitButton } from "@/components/form";
 import { initialFormState } from "@/lib/form-state";
 import { createOrderAction } from "@/modules/orders/actions";
 import { type EditorProduct, ItemsEditor } from "../items-editor";
@@ -29,7 +29,7 @@ export function NewOrderForm({
   return (
     <Card className="max-w-3xl">
       <CardContent>
-        <form action={action} className="grid gap-4">
+        <form action={action} onReset={keepValues} className="grid gap-4">
           <input type="hidden" name="customerId" value={customer.id} />
           <FormMessage message={state.message} />
 

@@ -14,7 +14,7 @@ One Next.js application contains the UI, the server logic and the PDF generation
 
 | Concern | Choice | Notes |
 |---|---|---|
-| Framework | Next.js 16 (App Router) + TypeScript (strict) | `output: "standalone"`. **Cache Components is off**: every screen is per-user and must show live stock and money, so request-time rendering is the safer model. |
+| Framework | Next.js 16 (App Router) + TypeScript (strict) | Runs with `next start` (docs/04-deployment.md). **Cache Components is off**: every screen is per-user and must show live stock and money, so request-time rendering is the safer model. |
 | UI | Tailwind CSS + shadcn/ui | Mobile-first layouts |
 | Backend | Server Actions (all mutations from forms), Route Handlers (PDF download, health check) | |
 | Database | PostgreSQL 18 | Same major version in dev, shop PC and VPS |

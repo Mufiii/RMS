@@ -3,9 +3,9 @@ import { DomainError } from "@/lib/errors";
 import { writeAudit } from "@/lib/audit";
 import { withTx } from "@/lib/tx";
 import { burnPasswordCheck, hashPassword, verifyPassword } from "./password";
-import { clearFailures, isLocked, recordFailure } from "./rate-limit";
+import { clearFailures, isLocked, recordFailure, releaseAttempt, type Limit } from "./rate-limit";
 import type { SessionClaims } from "./token";
-import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "./constants";
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, USERNAME_MAX_LENGTH } from "./constants";
 
 export type AuthenticatedUser = {
   id: number;
@@ -48,11 +48,18 @@ export async function login(
   ip: string | null,
 ): Promise<{ user: AuthenticatedUser; claims: SessionClaims }> {
   const username = usernameRaw.trim().toLowerCase();
-  const keys = [`u:${username}`, ...(ip ? [`ip:${ip}`] : [])];
-  if (isLocked(keys)) throw new DomainError("auth.locked");
+  // No account can have a longer name: refuse before it costs a hash, an audit row or memory.
+  if (username.length > USERNAME_MAX_LENGTH) throw new DomainError("auth.invalid");
+  // With a trusted address the tight lock is per username *and* address, so a
+  // stranger's guesses don't lock the real user out. The wider limits bound one
+  // address trying many names, and many addresses trying one name.
+  const own = ip ? `u:${username}|${ip}` : `u:${username}`;
+  const shared = ip ? [{ key: `ip:${ip}`, max: 20 }, { key: `u:${username}`, max: 100 }] : [];
+  const limits: Limit[] = [{ key: own, max: 5 }, ...shared];
+  if (isLocked(limits)) throw new DomainError("auth.locked");
   // Reserved before the lookup/compare below, so parallel attempts can't all
-  // pass the check before any one of them is counted (cleared again on success).
-  recordFailure(keys);
+  // pass the check before any one of them is counted (taken back on success).
+  recordFailure(limits);
 
   const row = await db.user.findUnique({ where: { username } });
   if (!row) {
@@ -66,7 +73,8 @@ export async function login(
     throw new DomainError("auth.invalid");
   }
 
-  clearFailures(keys);
+  clearFailures(own);
+  for (const l of shared) releaseAttempt(l.key);
   const user = await withTx(async (tx) => {
     await tx.user.update({ where: { id: row.id }, data: { lastLoginAt: new Date() } });
     await writeAudit(tx, { actorId: row.id, action: "LOGIN", entity: "user", entityId: row.id });

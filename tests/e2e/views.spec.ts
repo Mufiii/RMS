@@ -71,6 +71,7 @@ test("reports: the four tabs show the money, the orders, what is owed and the pr
   await expect(page.getByTestId("report-customers").locator("tbody tr").filter({ hasText: "Ravi Kumar" })).toHaveCount(1);
 
   await tab(page, "Rentals");
+  await expect(page).toHaveURL(/tab=rentals/);
   await page.getByLabel("Period").selectOption("custom");
   await expect(page).toHaveURL(/range=custom/);
   await page.getByLabel("From").fill(daysAgo(40));

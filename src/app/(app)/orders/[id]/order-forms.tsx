@@ -4,7 +4,7 @@ import { useActionState } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useFlashMessage } from "@/components/flash";
-import { Field, FormMessage, SelectField, SubmitButton } from "@/components/form";
+import { Field, FormMessage, keepValues, SelectField, SubmitButton, useSuccessKey } from "@/components/form";
 import { initialFormState } from "@/lib/form-state";
 import { cancelOrderAction, issueItemsAction, voidLineAction } from "@/modules/orders/actions";
 import { type EditorProduct, ItemsEditor } from "../items-editor";
@@ -24,6 +24,7 @@ export function IssueForm({
 }) {
   const t = useTranslations("orders");
   const [state, action] = useActionState(issueItemsAction, initialFormState);
+  const formKey = useSuccessKey(state);
   const message = useFlashMessage(state);
   const err = state.fieldErrors ?? {};
   const v = state.values ?? {};
@@ -35,7 +36,7 @@ export function IssueForm({
       </CardHeader>
       <CardContent>
         {/* Remount after success so the editor starts empty again. */}
-        <form key={state.nonce ?? "form"} action={action} className="grid gap-4">
+        <form key={formKey} action={action} onReset={keepValues} className="grid gap-4">
           <input type="hidden" name="orderId" value={orderId} />
           <FormMessage message={message} ok={state.ok} />
           <ItemsEditor products={products} error={err.lines} />
@@ -63,6 +64,7 @@ export function IssueForm({
 export function VoidLineForm({ orderId, lines }: { orderId: number; lines: { id: number; label: string }[] }) {
   const t = useTranslations("orders");
   const [state, action] = useActionState(voidLineAction, initialFormState);
+  const formKey = useSuccessKey(state);
   const message = useFlashMessage(state);
   if (lines.length === 0 && !message) return null;
   return (
@@ -72,7 +74,7 @@ export function VoidLineForm({ orderId, lines }: { orderId: number; lines: { id:
         <p className="text-[13px] text-muted-foreground">{t("voidHint")}</p>
       </header>
       <div>
-        <form key={state.nonce ?? "form"} action={action} className="grid gap-4">
+        <form key={formKey} action={action} onReset={keepValues} className="grid gap-4">
           <input type="hidden" name="orderId" value={orderId} />
           <FormMessage message={message} ok={state.ok} />
           {lines.length > 0 && (
