@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs a tagged release on the VPS, with a backup first and rollback if it will not start.
 #   sudo /opt/rms/current/deploy/update.sh v0.9.0
-set -euo pipefail
+set -Eeuo pipefail # -E: the rollback trap must also fire inside as_rms
 tag="${1:?usage: update.sh <git tag>}"
 [ "$(id -u)" -eq 0 ] || { echo "Run with sudo." >&2; exit 1; }
 app=/opt/rms
