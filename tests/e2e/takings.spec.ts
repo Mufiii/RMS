@@ -1,8 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 
 // Runs after settlement.spec (alphabetical, one worker) and uses its orders:
-//   ORD/…/0001 (Ravi Kumar): open, ₹1,700.00 so far, nothing paid.
-//   ORD/…/0002: closed with live invoice INV/…/0003, total ₹300.00, nothing paid.
+//   ORD-0001 (Ravi Kumar): open, ₹1,700.00 so far, nothing paid.
+//   ORD-0002: settled, total ₹300.00, nothing paid.
 test.describe.configure({ mode: "serial" });
 
 async function login(page: Page, username: string, password: string, home: RegExp) {
@@ -21,14 +21,14 @@ const summary = (page: Page) => page.getByTestId("money-summary");
 
 async function openOrder(page: Page, no: string) {
   await page.goto(`/orders?status=all&q=${no}`);
-  await main(page).getByRole("link", { name: new RegExp(`/${no.padStart(4, "0")}`) }).click();
+  await main(page).getByRole("link", { name: new RegExp(`ORD-${no.padStart(4, "0")}$`) }).click();
   await expect(page).toHaveURL(/\/orders\/\d+$/);
 }
 
 test("staff take an advance on an open order; the statement and receipt show it", async ({ page }) => {
   await asStaff(page);
   await openOrder(page, "1");
-  await expect(page.getByText("Before the final invoice, any amount can be taken")).toBeVisible();
+  await expect(page.getByText("any amount can be taken as an advance")).toBeVisible();
   await page.getByLabel("Amount (₹)").fill("500");
   await page.getByRole("button", { name: "Save and print receipt" }).click();
 
@@ -40,12 +40,12 @@ test("staff take an advance on an open order; the statement and receipt show it"
   const receipt = page.locator("p[role=status]").getByRole("link", { name: "Print" });
   const href = await receipt.getAttribute("href");
   await page.goto(href!);
-  await expect(page.locator("main.slip")).toContainText("രസീത് Receipt");
+  await expect(page.locator("main.slip")).toContainText("രസീത്");
   await expect(page.locator("main.slip")).toContainText("₹500.00");
-  await expect(page.locator("main.slip")).toContainText("പണം / Cash");
+  await expect(page.locator("main.slip")).toContainText("പണം · അഡ്വാൻസ്");
 });
 
-test("after the invoice, a payment can't exceed the balance; cheques need a number", async ({ page }) => {
+test("after the charges are final, a payment can't exceed the balance; cheques need a number", async ({ page }) => {
   await asStaff(page);
   await openOrder(page, "2");
   await expect(page.getByText("Balance due: ₹300.00")).toBeVisible();
@@ -68,7 +68,7 @@ test("after the invoice, a payment can't exceed the balance; cheques need a numb
   await expect(page.getByText("Void a payment")).toHaveCount(0); // admin only
 });
 
-test("admin voids a payment, reissues with a discount, and the excess is refunded", async ({ page }) => {
+test("admin voids a payment, gives a discount, and the excess is refunded", async ({ page }) => {
   await asAdmin(page);
   await openOrder(page, "2");
   await page.getByLabel("Payment", { exact: true }).selectOption({ index: 0 });
@@ -81,16 +81,12 @@ test("admin voids a payment, reissues with a discount, and the excess is refunde
   await page.getByRole("button", { name: "Save and print receipt" }).click();
   await ok(page, "Payment recorded");
 
-  // Cancel and reissue with ₹100 off → ₹200 total, ₹100 paid in excess.
-  await page.getByTestId("closed-notice").getByRole("link").click();
-  await page.getByLabel("Reason for cancelling").fill("Agreed discount");
+  // ₹100 off → ₹200 total, ₹100 paid in excess.
   await page.getByLabel("Discount (₹)").fill("100");
   await page.getByLabel("Reason for the discount").fill("Long-time customer");
-  await page.getByRole("button", { name: "Cancel and reissue" }).click();
-  await expect(page.getByTestId("invoice-money")).toContainText("Excess paid₹100.00");
-
-  await page.getByRole("link", { name: /ORD\/.*\/0002/ }).click();
-  await expect(page.getByText("The customer paid ₹100.00 more than the invoice")).toBeVisible();
+  await page.getByRole("button", { name: "Apply discount" }).click();
+  await expect(summary(page)).toContainText("Excess paid₹100.00");
+  await expect(page.getByText("The customer paid ₹100.00 more than the charges")).toBeVisible();
   const refund = page.locator("form").filter({ has: page.getByRole("button", { name: "Record refund" }) });
   await refund.getByLabel("Amount (₹)").fill("150");
   await refund.getByRole("button", { name: "Record refund" }).click();
@@ -100,15 +96,32 @@ test("admin voids a payment, reissues with a discount, and the excess is refunde
   await ok(page, "Refund recorded — voucher RFD/");
   await expect(summary(page)).toContainText("Fully paid");
   await expect(page.getByRole("button", { name: "Record refund" })).toHaveCount(0);
+
+  // A refused void must keep the chosen record, not jump back to the first one.
+  const chosen = page.getByLabel("Payment", { exact: true });
+  await chosen.selectOption({ index: 1 });
+  const value = await chosen.inputValue();
+  await page.getByLabel("Reason", { exact: true }).last().fill("   ");
+  await page.getByRole("button", { name: "Void payment" }).click();
+  await expect(page.getByText("Please enter a reason (at least 3 characters)")).toBeVisible();
+  await expect(chosen).toHaveValue(value);
 });
 
-test("the Payments page shows the day's collections per mode", async ({ page }) => {
+test("the Payments page shows the day's totals, and the transactions can be filtered", async ({ page }) => {
   await asStaff(page);
   await page.goto("/payments");
-  const totals = page.getByTestId("day-totals");
-  await expect(totals).toContainText("Cash₹800.00₹100.00"); // in: ₹500 advance + ₹300 payment; out: ₹100 cash refund
-  await expect(page.getByTestId("day-payments").locator("li")).toHaveCount(4); // incl. the voided UPI and the refund
-  await expect(main(page)).toContainText("Net: ₹700.00"); // 500 + 300 − 100 refund (voided UPI excluded)
+  await expect(page.getByTestId("pay-in")).toContainText("₹800.00"); // ₹500 advance + ₹300 payment (voided UPI excluded)
+  await expect(page.getByTestId("pay-out")).toContainText("₹100.00");
+  await expect(page.getByTestId("pay-net")).toContainText("₹700.00");
+  await expect(page.getByTestId("pay-cash")).toContainText("₹700.00");
+  const rows = page.getByTestId("day-payments").locator("tr");
+  await expect(rows).toHaveCount(4); // incl. the voided UPI and the refund
+
+  await page.getByRole("link", { name: "Refunded", exact: true }).click();
+  await expect(rows).toHaveCount(1);
+  await page.getByRole("link", { name: "All transactions" }).click();
+  await page.getByLabel("Method").selectOption("UPI");
+  await expect(rows).toHaveCount(1);
 });
 
 test("the customer page shows what is outstanding across orders", async ({ page }) => {
@@ -118,34 +131,36 @@ test("the customer page shows what is outstanding across orders", async ({ page 
   await expect(page.getByTestId("customer-outstanding")).toContainText("Open orders so far (rent to today − advances)₹1,200.00");
 });
 
-test("invoice and statement print as bilingual slips, and download as PDF", async ({ page }) => {
+test("statement and receipt print as Malayalam slips, and download as PDF", async ({ page }) => {
   await asStaff(page);
   await openOrder(page, "2");
-  const inv = page.getByTestId("closed-notice").getByRole("link");
-  const invHref = await inv.getAttribute("href");
-  const invoiceId = invHref!.split("/").pop();
+  const settledId = page.url().split("/").pop();
+  const receiptHref = await page.getByTestId("payments").getByRole("link").last().getAttribute("href");
 
-  await page.goto(`/print/invoice/${invoiceId}`);
+  await page.goto(`/print/statement/${settledId}`);
   const slip = page.locator("main.slip");
-  await expect(slip).toContainText("ഇൻവോയ്സ് Invoice");
-  await expect(slip).toContainText("കിഴിവ് Discount");
+  await expect(slip).toContainText("കിഴിവ്");
+  await expect(slip).toContainText("₹200.00");
+
+  // The refund voucher carries the total and balance saved when it was written.
+  await page.goto(receiptHref!);
+  await expect(slip).toContainText("ആകെ തുക");
+  await expect(slip).toContainText("ഇതുവരെ അടച്ചത്");
   await expect(slip).toContainText("₹200.00");
 
   await openOrder(page, "1");
-  await expect(page).toHaveURL(/\/orders\/\d+$/);
   const orderId = page.url().split("/").pop();
   await page.goto(`/print/statement/${orderId}`);
-  await expect(page.locator("main.slip")).toContainText("സ്റ്റേറ്റ്മെന്റ് Statement");
+  await expect(page.locator("main.slip")).toContainText("സ്റ്റേറ്റ്മെന്റ്");
   await expect(page.locator("main.slip")).toContainText("₹1,200.00");
 
-  const pdf = await page.request.get(`/api/pdf/invoice/${invoiceId}`);
+  const pdf = await page.request.get(`/api/pdf/receipt/${receiptHref!.split("/").pop()}`);
   expect(pdf.status()).toBe(200);
   expect(pdf.headers()["content-type"]).toBe("application/pdf");
-  expect(pdf.headers()["content-disposition"]).toMatch(/INV-\d{4}-\d{2}-0004\.pdf/);
   expect((await pdf.body()).subarray(0, 5).toString()).toBe("%PDF-");
 });
 
 test("signed-out users can't fetch a PDF", async ({ request }) => {
-  const res = await request.get("/api/pdf/invoice/1", { maxRedirects: 0 });
+  const res = await request.get("/api/pdf/receipt/1", { maxRedirects: 0 });
   expect([302, 303, 307, 401, 403]).toContain(res.status());
 });

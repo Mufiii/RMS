@@ -40,6 +40,8 @@ Status: **awaiting the owner's confirmation** (prepared 2026-11-07, Step 9).
 | Refund | റീഫണ്ട് (noun), തിരികെ നൽകുക (to refund) | | |
 | Void (correct a wrong entry) | അസാധുവാക്കുക | admin fixes a mistake; record kept | |
 | Cancel (an order / invoice) | റദ്ദാക്കുക | | |
+| Charged (the final amount for a period, after discounts) | ചുമത്തിയ തുക | Reports: Financial and Products tabs | |
+| Outstanding (money still to be paid) | കുടിശ്ശിക | Reports: Outstanding tab | |
 | Stock | സ്റ്റോക്ക് | | |
 | Available | ലഭ്യം | | |
 | In repair | റിപ്പയറിൽ | | |

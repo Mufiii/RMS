@@ -1,3 +1,4 @@
+import { once } from "@/lib/idempotency";
 import type { MovementType, UnitStatus } from "@/generated/prisma/enums";
 import { writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
@@ -66,24 +67,27 @@ function requireReason(type: ManualMovement, reason: string | null | undefined) 
 export async function adjustQuantity(
   actor: Actor,
   input: { productId: number; type: ManualMovement; quantity: number; direction?: "increase" | "decrease"; reason?: string | null },
+  requestId?: string,
 ) {
-  return withTx(async (tx) => {
-    const p = await lockProduct(tx, input.productId);
-    if (p.tracking !== "QUANTITY") throw new DomainError("stock.useUnits");
-    requireReason(input.type, input.reason);
-    const before = countersOf(p);
-    const deltas = movementDeltas(before, input.type, input.quantity, input.direction !== "decrease");
-    const movement = await recordMovement(tx, actor, p.id, input.type, deltas, { reason: input.reason });
-    await writeAudit(tx, {
-      actorId: actor.id,
-      action: "STOCK_ADJUST",
-      entity: "product",
-      entityId: p.id,
-      reason: input.reason ?? null,
-      summary: { type: input.type, quantity: input.quantity, ...deltas, before, movementId: movement.id },
-    });
-    return movement;
-  });
+  return withTx((tx) =>
+    once(tx, requestId, ["stock", actor.id, input], (id) => tx.stockMovement.findUniqueOrThrow({ where: { id } }), async () => {
+      const p = await lockProduct(tx, input.productId);
+      if (p.tracking !== "QUANTITY") throw new DomainError("stock.useUnits");
+      requireReason(input.type, input.reason);
+      const before = countersOf(p);
+      const deltas = movementDeltas(before, input.type, input.quantity, input.direction !== "decrease");
+      const movement = await recordMovement(tx, actor, p.id, input.type, deltas, { reason: input.reason });
+      await writeAudit(tx, {
+        actorId: actor.id,
+        action: "STOCK_ADJUST",
+        entity: "product",
+        entityId: p.id,
+        reason: input.reason ?? null,
+        summary: { type: input.type, quantity: input.quantity, ...deltas, before, movementId: movement.id },
+      });
+      return movement;
+    }),
+  );
 }
 
 /** Inserts units (status AVAILABLE) inside an existing transaction; the product must be locked. */

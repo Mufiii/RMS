@@ -1,96 +1,201 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
-import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { ArrowDownLeft, ArrowUpRight, Banknote, IndianRupee, Wallet } from "lucide-react";
+import { Card } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { EmptyState } from "@/components/empty-state";
+import { FilterTabs } from "@/components/filter-tabs";
+import { NumberedPagination } from "@/components/list-controls";
 import { PageHeader } from "@/components/page-header";
-import { businessToday, formatDate, isIsoDate } from "@/lib/dates";
+import { SlipNo } from "@/components/slip-no";
+import { Pill, StatTile, type Tone } from "@/components/stat-tile";
+import { businessToday, formatDate, fromDbDate } from "@/lib/dates";
 import { formatINR, toPaise } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { requirePagePermission } from "@/modules/auth/session";
-import { paymentsOn } from "@/modules/payments/queries";
+import { PAYMENT_TABS, PERIODS, periodRange, type PaymentTab, type Period } from "@/modules/payments/filters";
+import { listPayments, paymentTotals } from "@/modules/payments/queries";
+import { PAYMENT_MODES } from "@/modules/payments/schema";
+import { PaymentFilters } from "./payment-filters";
+import { PaymentRowActions } from "./row-actions";
 
-/** The day's collections: every receipt and refund entered on a date, with totals per mode. */
+const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : "");
+const TYPE_TONE: Record<"ADVANCE" | "PAYMENT" | "REFUND", Tone> = { ADVANCE: "green", PAYMENT: "blue", REFUND: "red" };
+
+/** Money taken and given back: totals for a period, then every receipt and refund in it. */
 export default async function PaymentsPage({ searchParams }: PageProps<"/payments">) {
   await requirePagePermission("payment.create");
   const t = await getTranslations("payments");
+  const sp = await searchParams;
   const today = businessToday();
-  const raw = (await searchParams).date;
-  const date = typeof raw === "string" && isIsoDate(raw) && raw <= today ? raw : today;
-  const day = await paymentsOn(date);
+
+  const q = one(sp.q).slice(0, 100);
+  const mode = PAYMENT_MODES.find((m) => m === one(sp.mode));
+  const tab: PaymentTab = PAYMENT_TABS.find((x) => x === one(sp.tab)) ?? "all";
+  const period: Period = PERIODS.find((x) => x === one(sp.range)) ?? "today";
+  const { from, to } = periodRange(period, today, one(sp.from), one(sp.to));
+  const requested = Math.max(1, Math.min(10_000, Number.parseInt(one(sp.page), 10) || 1));
+
+  const [totals, list] = await Promise.all([paymentTotals(from, to), listPayments({ from, to, q, mode, tab, page: requested })]);
+
+  const href = (p: { tab?: PaymentTab; page?: number }) => {
+    const params = new URLSearchParams();
+    if (q) params.set("q", q);
+    if (mode) params.set("mode", mode);
+    if (period !== "today") params.set("range", period);
+    if (period === "custom" && from && to) {
+      params.set("from", from);
+      params.set("to", to);
+    }
+    const nextTab = p.tab ?? tab;
+    if (nextTab !== "all") params.set("tab", nextTab);
+    if (p.page && p.page > 1) params.set("page", String(p.page));
+    const qs = params.toString();
+    return qs ? `/payments?${qs}` : "/payments";
+  };
+
+  const periodLabel =
+    from && to ? (from === to ? formatDate(from) : `${formatDate(from)} – ${formatDate(to)}`) : t("range.all");
+  const otherModes = PAYMENT_MODES.filter((m) => m !== "CASH")
+    .map((m) => `${t(`mode.${m}`)} ${formatINR(totals.netByMode[m])}`)
+    .join(" · ");
 
   return (
     <>
-      <PageHeader title={t("title")}>{t("dayTitle", { date: formatDate(date) })}</PageHeader>
+      <PageHeader title={t("title")}>{t("periodTitle", { period: periodLabel })}</PageHeader>
 
-      <form className="mb-4 flex max-w-md items-end gap-2" method="get">
-        <label className="grid flex-1 gap-1.5 text-sm font-medium">
-          {t("date")}
-          <Input type="date" name="date" defaultValue={date} max={today} className="h-10" />
-        </label>
-        <Button type="submit" variant="outline" size="lg">
-          {t("show")}
-        </Button>
-      </form>
+      <div className="grid gap-5">
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+          <StatTile
+            compact
+            testId="pay-in"
+            tone="green"
+            icon={ArrowDownLeft}
+            label={t("totalIn")}
+            value={formatINR(totals.received)}
+            detail={t("receiptCount", { count: totals.receipts })}
+          />
+          <StatTile
+            compact
+            testId="pay-out"
+            tone="red"
+            icon={ArrowUpRight}
+            label={t("totalOut")}
+            value={formatINR(totals.refunded)}
+            detail={t("refundCount", { count: totals.refunds })}
+          />
+          <StatTile compact testId="pay-net" tone="blue" icon={IndianRupee} label={t("net")} value={formatINR(totals.net)} detail={t("netHint")} />
+          <StatTile compact testId="pay-cash" tone="amber" icon={Banknote} label={t("netCash")} value={formatINR(totals.netByMode.CASH)} detail={otherModes} />
+        </div>
 
-      <div className="grid max-w-4xl gap-4">
-        <Card>
-          <CardContent>
-            <dl className="grid grid-cols-[1fr_auto_auto] gap-x-6 gap-y-1 text-sm tabular-nums" data-testid="day-totals">
-              <dt />
-              <dd className="text-right text-xs text-muted-foreground">{t("totalIn")}</dd>
-              <dd className="text-right text-xs text-muted-foreground">{t("totalOut")}</dd>
-              {day.byMode.map(([mode, m]) => (
-                <div key={mode} className="contents">
-                  <dt>{t(`mode.${mode}`)}</dt>
-                  <dd className="text-right">{formatINR(m.in)}</dd>
-                  <dd className="text-right">{m.out ? formatINR(m.out) : "—"}</dd>
-                </div>
-              ))}
-              <dt className="border-t pt-1" />
-              <dd className="border-t pt-1 text-right font-semibold">{formatINR(day.received)}</dd>
-              <dd className="border-t pt-1 text-right font-semibold">{formatINR(day.refunded)}</dd>
-            </dl>
-            <p className="mt-2 text-right text-base font-semibold tabular-nums">
-              {t("net")}: {formatINR(day.net)}
-            </p>
-          </CardContent>
-        </Card>
+        <Card className="gap-0 py-0">
+          <div className="flex items-baseline justify-between gap-3 px-5 pt-5">
+            <h2 className="text-lg font-semibold">{t("transactions")}</h2>
+            <span className="text-sm text-muted-foreground">{t("transactionCount", { count: list.total })}</span>
+          </div>
+          {/* The key resets the inputs when a link changes the filters. */}
+          <PaymentFilters
+            key={`${q}|${mode}|${period}|${from}|${to}`}
+            q={q}
+            mode={mode ?? ""}
+            period={period}
+            tab={tab}
+            from={from}
+            to={to}
+            today={today}
+          />
+          <FilterTabs
+            variant="underline"
+            className="px-5"
+            label={t("tabsLabel")}
+            tabs={PAYMENT_TABS.map((x) => ({ key: x, label: t(`tabs.${x}`), href: href({ tab: x }), active: tab === x }))}
+          />
 
-        <Card>
-          <CardContent>
-            {day.rows.length === 0 ? (
-              <p className="text-sm text-muted-foreground">{t("dayNone")}</p>
-            ) : (
-              <ul className="divide-y text-sm" data-testid="day-payments">
-                {day.rows.map((p) => (
-                  <li key={p.id} className={cn("grid grid-cols-[1fr_auto] gap-x-3 py-2", p.status === "VOIDED" && "text-muted-foreground")}>
-                    <span className={cn(p.status === "VOIDED" && "line-through")}>
-                      <Link href={`/print/receipt/${p.id}`} target="_blank" className="font-medium underline-offset-4 hover:underline">
-                        {p.receiptNo}
-                      </Link>{" "}
-                      · {t(`type.${p.type}`)} · {t(`mode.${p.mode}`)}
-                    </span>
-                    <span className="text-right tabular-nums">
-                      {p.type === "REFUND" ? "− " : ""}
-                      {formatINR(toPaise(p.amount))}
-                    </span>
-                    <span className="col-span-2 text-xs text-muted-foreground">
-                      <Link href={`/customers/${p.customer.id}`} className="underline-offset-4 hover:underline">
-                        {p.customer.name}
-                      </Link>{" "}
-                      ·{" "}
-                      <Link href={`/orders/${p.order.id}`} className="underline-offset-4 hover:underline">
-                        {p.order.orderNo}
-                      </Link>{" "}
-                      · {p.receivedBy.fullName}
-                      {p.status === "VOIDED" && <> · {t("voidedBy", { name: p.voidedBy?.fullName ?? "—", reason: p.voidReason ?? "" })}</>}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </CardContent>
+          {list.rows.length === 0 ? (
+            <EmptyState icon={Wallet} title={q || mode || tab !== "all" ? t("noMatch") : t("periodNone")} className="border-t py-10" />
+          ) : (
+            <div className="border-t">
+              <Table>
+                <TableHeader>
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead className="hidden sm:table-cell">{t("receiptNo")}</TableHead>
+                    <TableHead>{t("customerOrder")}</TableHead>
+                    <TableHead className="hidden sm:table-cell">{t("typeCol")}</TableHead>
+                    <TableHead className="hidden md:table-cell">{t("methodCol")}</TableHead>
+                    <TableHead className="text-right">{t("amountCol")}</TableHead>
+                    <TableHead className="hidden text-right sm:table-cell">{t("actions")}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody data-testid="day-payments">
+                  {list.rows.map((p) => {
+                    const voided = p.status === "VOIDED";
+                    const refund = p.type === "REFUND";
+                    return (
+                      <TableRow key={p.id} className={cn(voided && "text-muted-foreground")}>
+                        <TableCell className="hidden sm:table-cell">
+                          <Link href={`/print/receipt/${p.id}`} target="_blank" className="focus-visible:outline-2 focus-visible:outline-ring">
+                            <SlipNo muted={voided}>{p.receiptNo}</SlipNo>
+                          </Link>
+                          <div className="mt-1 text-xs text-muted-foreground tabular-nums">{formatDate(fromDbDate(p.paymentDate))}</div>
+                        </TableCell>
+                        <TableCell className="max-w-64 whitespace-normal">
+                          <Link href={`/customers/${p.customer.id}`} className="font-medium underline-offset-4 hover:underline">
+                            {p.customer.name}
+                          </Link>
+                          <div className="text-[13px] text-muted-foreground">
+                            <Link href={`/orders/${p.order.id}`} className="underline-offset-4 hover:underline">
+                              {p.order.orderNo}
+                            </Link>
+                            <span className="sm:hidden">
+                              {" "}
+                              · {t(`type.${p.type}`)} · {t(`mode.${p.mode}`)}
+                            </span>
+                          </div>
+                          {voided && (
+                            <div className="text-xs text-destructive">{t("voidedBy", { name: p.voidedBy?.fullName ?? "—", reason: p.voidReason ?? "" })}</div>
+                          )}
+                          {/* Phones have no receipt column: the number sits here and still opens the slip. */}
+                          <Link href={`/print/receipt/${p.id}`} target="_blank" className="mt-1 inline-block sm:hidden">
+                            <SlipNo muted={voided}>{p.receiptNo}</SlipNo>
+                          </Link>
+                          <div className="text-xs text-muted-foreground tabular-nums sm:hidden">{formatDate(fromDbDate(p.paymentDate))}</div>
+                        </TableCell>
+                        <TableCell className="hidden sm:table-cell">
+                          <Pill tone={voided ? "muted" : TYPE_TONE[p.type]}>{t(`type.${p.type}`)}</Pill>
+                        </TableCell>
+                        <TableCell className="hidden md:table-cell">
+                          {t(`mode.${p.mode}`)}
+                          <div className="text-xs text-muted-foreground">{p.receivedBy.fullName}</div>
+                        </TableCell>
+                        <TableCell
+                          className={cn(
+                            "text-right font-semibold tabular-nums",
+                            voided ? "line-through" : refund ? "text-(--dash-red)" : "text-(--dash-green)",
+                          )}
+                        >
+                          {refund ? "−" : "+"}
+                          {formatINR(toPaise(p.amount))}
+                        </TableCell>
+                        <TableCell className="hidden text-right sm:table-cell">
+                          <PaymentRowActions id={p.id} receiptNo={p.receiptNo} orderId={p.order.id} customerId={p.customer.id} />
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+
+          {list.total > 0 && (
+            <NumberedPagination
+              summary={t("showing", { shown: list.rows.length, total: list.total })}
+              page={list.page}
+              pages={list.pages}
+              href={(page) => href({ page })}
+              labels={{ prev: t("prev"), next: t("next") }}
+            />
+          )}
         </Card>
       </div>
     </>

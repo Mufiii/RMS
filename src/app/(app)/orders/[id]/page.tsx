@@ -1,10 +1,15 @@
+import { randomUUID } from "node:crypto";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
-import { ArrowLeft } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { CircleAlert, CircleCheck, FileCheck2, Package, PackageCheck, PackagePlus, ReceiptText, Undo2, Wallet } from "lucide-react";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { buttonVariants } from "@/components/ui/button";
 import { PageHeader } from "@/components/page-header";
+import { FlashNotice } from "@/components/flash";
+import { Notice } from "@/components/notice";
 import { PrintLinks } from "@/components/print-links";
+import { Pill, StatTile, type Tone } from "@/components/stat-tile";
 import { businessToday, formatDate, formatDateTime, fromDbDate } from "@/lib/dates";
 import { formatINR, toPaise } from "@/lib/money";
 import { can } from "@/lib/permissions";
@@ -14,15 +19,19 @@ import { formatPhone } from "@/modules/customers/phone";
 import { orderInvoices } from "@/modules/invoices/queries";
 import { buildStatement } from "@/modules/invoices/statement";
 import { getOrder, issuableProducts, orderAuditTrail } from "@/modules/orders/queries";
+import { orderStage } from "@/modules/orders/stage";
 import { orderPayments, sumPayments } from "@/modules/payments/queries";
 import { balance as balanceOf } from "@/modules/billing/engine";
-import { OrderStatusBadge } from "../status-badge";
+import { OrderStageBadge } from "../status-badge";
 import { CancelOrderForm, IssueForm, VoidLineForm } from "./order-forms";
-import { GenerateInvoiceForm } from "./invoice-forms";
-import { ReturnForm, VoidReturnForm } from "./return-form";
+import { DiscountForm, FinalizeForm } from "./settlement-forms";
+import { ReturnDialog } from "./return-dialog";
+import { VoidReturnForm } from "./return-form";
 import { PaymentForm, RefundForm, VoidPaymentForm } from "./payment-forms";
-import { PaymentsCard } from "./payments-card";
-import { StatementCard } from "./statement-card";
+import { BillBreakdown } from "./bill-breakdown";
+import { MoneyCard } from "./money-card";
+import { OrderHistory } from "./history";
+import { OrderProgress, type ProgressStep } from "./order-progress";
 
 export default async function OrderPage({ params, searchParams }: PageProps<"/orders/[id]">) {
   const me = await requirePagePermission("order.create");
@@ -31,6 +40,7 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
   const order = await getOrder(id);
   if (!order) notFound();
   const isOpen = order.status === "OPEN";
+  const isCancelled = order.status === "CANCELLED";
   const [trail, invoices, payments, products] = await Promise.all([
     orderAuditTrail(id),
     orderInvoices(id),
@@ -41,35 +51,42 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
   const t = await getTranslations("orders");
   const ti = await getTranslations("invoices");
   const tp = await getTranslations("payments");
+  const tr = await getTranslations("returns");
   const ml = (await getLocale()) === "ml";
 
   const name = (p: { name: string; nameMl: string | null }) => (ml && p.nameMl ? p.nameMl : p.name);
   const allLines = order.issues.flatMap((i) => i.lines.map((l) => ({ ...l, issueDate: fromDbDate(i.issueDate) })));
-  const out = allLines.filter((l) => l.status === "ACTIVE" && l.qtyReturned < l.quantity);
-  const voidable = allLines.filter((l) => l.status === "ACTIVE" && l.qtyReturned === 0);
+  const activeLines = allLines.filter((l) => l.status === "ACTIVE");
+  const out = activeLines.filter((l) => l.qtyReturned < l.quantity);
+  const voidable = activeLines.filter((l) => l.qtyReturned === 0);
+  const piecesTotal = activeLines.reduce((n, l) => n + l.quantity, 0);
+  const piecesOut = out.reduce((n, l) => n + l.quantity - l.qtyReturned, 0);
   const lineLabel = (l: (typeof allLines)[number]) =>
     `${name(l.product)}${l.unit ? ` ${l.unit.serialNo}` : ` × ${l.quantity}`} · ${formatDate(l.issueDate)}`;
   const isAdmin = can(me.role, "record.void");
-  const tr = await getTranslations("returns");
-  const activeLines = allLines.filter((l) => l.status === "ACTIVE");
   const allReturned = isOpen && activeLines.length > 0 && out.length === 0;
-  const statement = isOpen && activeLines.length > 0 ? buildStatement(order, businessToday()) : null;
+  const statement = !isCancelled && activeLines.length > 0 ? buildStatement(order, businessToday()) : null;
+  const accrued = new Map(statement?.out.map((o) => [o.id, o]));
   const liveInvoice = invoices.find((i) => i.status === "ISSUED");
 
-  // Money: the invoice total once billed, otherwise rent and charges accrued to today.
+  // Money: the final charges once settled, otherwise rent and charges accrued to today.
   const money = sumPayments(payments);
   const due = liveInvoice ? toPaise(liveInvoice.total) : (statement?.total ?? 0);
   const balance = balanceOf(due, [money.received], [money.refunded]);
+  const stage = orderStage({ status: order.status, total: piecesTotal, out: piecesOut, balance });
   const savedReceipt = (saved === "payment" || saved === "refund") && payments.find((p) => String(p.id) === receipt);
-  const voidablePayments = payments
-    .filter((p) => p.status === "ACTIVE")
-    .map((p) => ({ id: p.id, label: `${p.receiptNo} · ${tp(`type.${p.type}`)} · ${formatINR(toPaise(p.amount))}` }));
+  const activePayments = payments.filter((p) => p.status === "ACTIVE");
+  const voidablePayments = activePayments.map((p) => ({
+    id: p.id,
+    label: `${p.receiptNo} · ${tp(`type.${p.type}`)} · ${formatINR(toPaise(p.amount))}`,
+  }));
   const returnable = out.map((l) => ({
     id: l.id,
     label: `${name(l.product)}${l.unit ? ` ${l.unit.serialNo}` : ""}`,
     serial: l.unit?.serialNo ?? null,
     outstanding: l.quantity - l.qtyReturned,
     issuedOn: formatDate(l.issueDate),
+    rate: t("perDay", { rate: formatINR(toPaise(l.dailyRate)) }),
   }));
   const voidableReturns = order.returns
     .filter((r) => r.status === "ACTIVE")
@@ -80,13 +97,83 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
         .join(", ")}`,
     }));
 
+  const canReturn = isOpen && can(me.role, "return.create") && returnable.length > 0;
+  const canInvoice = allReturned && !!statement && can(me.role, "invoice.create");
+  const canPay = !isCancelled && can(me.role, "payment.create") && (isOpen || balance > 0);
+  const canRefund = !!liveInvoice && balance < 0 && can(me.role, "refund.create");
+  const canIssue = isOpen && can(me.role, "issue.create");
+
+  // The one obvious next step for the counter, as the top bar's blue button.
+  const next =
+    canReturn
+      ? { href: "#return", label: t("recordReturn"), icon: PackageCheck }
+      : canInvoice
+        ? { href: "#settle", label: t("finalizeCharges"), icon: FileCheck2 }
+        : stage === "paymentDue" && balance > 0 && canPay
+          ? { href: "#payment", label: t("takePayment"), icon: Wallet }
+          : stage === "paymentDue" && canRefund
+            ? { href: "#refund", label: tp("refundTitle"), icon: Undo2 }
+            : piecesTotal === 0 && canIssue
+              ? { href: "#issue", label: t("issueTitle"), icon: PackagePlus }
+              : null;
+
+  const steps: ProgressStep[] = [
+    {
+      key: "issued",
+      done: piecesTotal > 0,
+      detail: piecesTotal > 0 ? t("progressDetail.pieces", { count: piecesTotal }) : t("progressDetail.notYet"),
+    },
+    {
+      key: "returned",
+      done: piecesTotal > 0 && piecesOut === 0,
+      detail: piecesTotal > 0 && piecesOut === 0 ? t("allBack") : t("piecesOut", { count: piecesOut }),
+    },
+    {
+      key: "settled",
+      done: !!liveInvoice && balance === 0,
+      detail:
+        liveInvoice && balance > 0
+          ? t("balanceDue", { amount: formatINR(balance) })
+          : liveInvoice && balance < 0
+            ? t("balanceExcess", { amount: formatINR(-balance) })
+            : liveInvoice
+              ? t("balancePaid")
+              : money.received > 0
+                ? t("progressDetail.advance", { amount: formatINR(money.received - money.refunded) })
+                : t("progressDetail.notYet"),
+    },
+  ];
+
+  const balanceTile: { tone: Tone; icon: typeof CircleAlert; label: string; value: string } =
+    balance > 0
+      ? { tone: "red", icon: CircleAlert, label: tp("balance"), value: formatINR(balance) }
+      : balance < 0
+        ? { tone: "amber", icon: Undo2, label: tp("excess"), value: formatINR(-balance) }
+        : liveInvoice
+          ? { tone: "green", icon: CircleCheck, label: tp("balance"), value: tp("settled") }
+          : { tone: "muted", icon: CircleCheck, label: tp("balance"), value: formatINR(0) };
+
+  // Kept mounted while payments exist, so a form can still show its "voided" message
+  // after the last entry goes; the card hides itself when every form inside is empty.
+  const showCorrections = isAdmin && (!isCancelled || payments.length > 0);
+
   return (
     <>
-      <Link href="/orders" className="mb-3 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
-        <ArrowLeft className="size-4" />
-        {t("title")}
-      </Link>
-      <PageHeader title={order.orderNo} actions={<OrderStatusBadge status={order.status} label={t(`statusName.${order.status}`)} className="h-8 px-3 text-sm" />}>
+      <PageHeader
+        back={{ href: "/orders", label: t("title") }}
+        title={order.orderNo}
+        actions={
+          <>
+            <OrderStageBadge stage={stage} label={t(`stage.${stage}`)} className="h-8 px-3 text-sm" />
+            {next && (
+              <a href={next.href} className={buttonVariants({ size: "lg" })}>
+                <next.icon aria-hidden />
+                {next.label}
+              </a>
+            )}
+          </>
+        }
+      >
         <Link href={`/customers/${order.customer.id}`} className="font-medium text-foreground underline-offset-4 hover:underline">
           #{order.customer.id} {order.customer.name}
         </Link>{" "}
@@ -94,241 +181,195 @@ export default async function OrderPage({ params, searchParams }: PageProps<"/or
         {order.siteAddress && <div>{order.siteAddress}</div>}
       </PageHeader>
 
-      {saved === "created" && (
-        <p role="status" className="mb-4 max-w-5xl rounded-lg bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-400">
-          {t("createdOrder")}
-        </p>
-      )}
-      {order.status === "CANCELLED" && (
-        <p className="mb-4 max-w-5xl rounded-lg bg-muted px-3 py-2 text-sm">
+      {/* "Just done" banners close themselves; the ones describing the order's state stay. */}
+      {saved === "created" && <FlashNotice tone="success">{t("createdOrder")}</FlashNotice>}
+      {isCancelled && (
+        <Notice tone="info">
           {t("cancelledBy", {
             name: order.cancelledBy?.fullName ?? "—",
             date: order.cancelledAt ? formatDateTime(order.cancelledAt) : "",
             reason: order.cancelReason ?? "",
           })}
-        </p>
+        </Notice>
       )}
-
       {savedReceipt && (
-        <p role="status" className="mb-4 flex max-w-5xl flex-wrap items-center justify-between gap-2 rounded-lg bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-400">
+        <FlashNotice key={savedReceipt.id} tone="success" action={<PrintLinks doc="receipt" id={savedReceipt.id} />}>
           {tp(saved === "refund" ? "savedRefund" : "savedPayment", { no: savedReceipt.receiptNo })}
-          <PrintLinks doc="receipt" id={savedReceipt.id} />
-        </p>
+        </FlashNotice>
       )}
-      {saved === "invoiceCancelled" && (
-        <p role="status" className="mb-4 max-w-5xl rounded-lg bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-400">
-          {ti("cancelledNotice")}
-        </p>
-      )}
+      {saved === "discount" && <FlashNotice tone="success">{ti("discountSaved")}</FlashNotice>}
       {order.status === "CLOSED" && liveInvoice && (
-        <p className="mb-4 max-w-5xl rounded-lg bg-muted px-3 py-2 text-sm" data-testid="closed-notice">
-          {ti.rich("closedWith", {
-            no: liveInvoice.invoiceNo,
-            total: formatINR(toPaise(liveInvoice.total)),
-            link: (chunks) => (
-              <Link href={`/invoices/${liveInvoice.id}`} className="font-medium underline underline-offset-4">
-                {chunks}
-              </Link>
-            ),
-          })}
-        </p>
+        <Notice tone="info" data-testid="closed-notice">
+          {ti("closedWith", { total: formatINR(toPaise(liveInvoice.total)) })}
+        </Notice>
       )}
-      {allReturned && (
-        <p role="status" className="mb-4 max-w-5xl rounded-lg bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-400">
-          {tr("allReturned")}
-        </p>
+      {allReturned && <Notice tone="success">{tr("allReturned")}</Notice>}
+      {/* Kept after the order settles, so "Return recorded" survives the last return. */}
+      {!isCancelled && can(me.role, "return.create") && (
+        <ReturnDialog
+          requestId={randomUUID()}
+          orderId={order.id}
+          orderNo={order.orderNo}
+          lines={returnable}
+          canBackdate={can(me.role, "date.backdate")}
+          today={businessToday()}
+          total={formatINR(statement?.total ?? 0)}
+        />
       )}
 
-      <div className="grid max-w-5xl gap-4 lg:grid-cols-2">
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle>{t("itemsOutTitle")}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {out.length === 0 ? (
-              <p className="text-sm text-muted-foreground">{t("nothingOut")}</p>
-            ) : (
-              <ul className="divide-y text-sm" data-testid="items-out">
-                {out.map((l) => (
-                  <li key={l.id} className="grid grid-cols-[1fr_auto] gap-x-3 py-2">
-                    <span className="font-medium">
-                      {name(l.product)}
-                      {l.unit && <span className="ml-1 text-muted-foreground">{l.unit.serialNo}</span>}
-                    </span>
-                    <span className="text-right tabular-nums">
-                      {t("outstanding")}: <b>{l.quantity - l.qtyReturned}</b>
-                      {l.qtyReturned > 0 && (
-                        <span className="text-muted-foreground">
-                          {" "}
-                          ({t("returned")} {l.qtyReturned}/{l.quantity})
-                        </span>
-                      )}
-                    </span>
-                    <span className="col-span-2 text-xs text-muted-foreground">
-                      {t("issuedOn")} {formatDate(l.issueDate)} · {t("perDay", { rate: formatINR(toPaise(l.dailyRate)) })}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
+      {!isCancelled && (
+        <>
+          <OrderProgress steps={steps} />
+          <div className="mb-5 grid grid-cols-2 gap-3 sm:gap-5 xl:grid-cols-4">
+            <StatTile
+              compact
+              testId="tile-pieces"
+              tone={piecesOut > 0 ? "violet" : "muted"}
+              icon={Package}
+              label={t("piecesOutTile")}
+              value={String(piecesOut)}
+              detail={t("piecesTileDetail", { total: piecesTotal, back: piecesTotal - piecesOut })}
+            />
+            <StatTile
+              compact
+              testId="tile-bill"
+              tone="muted"
+              icon={ReceiptText}
+              label={liveInvoice ? tp("billed") : t("rentSoFarTile")}
+              value={formatINR(due)}
+              detail={liveInvoice ? undefined : statement ? ti("statementAsOf", { date: formatDate(statement.today) }) : undefined}
+            />
+            <StatTile
+              compact
+              testId="tile-received"
+              tone={money.received > 0 ? "green" : "muted"}
+              icon={Wallet}
+              label={tp("received")}
+              value={formatINR(money.received)}
+              detail={
+                money.refunded > 0 ? t("refundedDetail", { amount: formatINR(money.refunded) }) : t("receivedTileDetail", { count: activePayments.length })
+              }
+            />
+            <StatTile compact testId="tile-balance" tone={balanceTile.tone} icon={balanceTile.icon} label={balanceTile.label} value={balanceTile.value} />
+          </div>
+        </>
+      )}
 
-        {allReturned && statement && can(me.role, "invoice.create") && (
-          <GenerateInvoiceForm orderId={order.id} total={formatINR(statement.total)} canDiscount={can(me.role, "invoice.discount")} />
-        )}
+      {/* Open: goods on the left, money on the right. Closed or cancelled: nothing more
+          goes out or comes back, so the money gets the full width. */}
+      <div className={cn("grid items-start gap-5", isOpen ? "lg:grid-cols-[minmax(0,1fr)_minmax(22rem,28rem)]" : "lg:grid-cols-2")}>
+        {/* Left: the goods — what is out, bringing it back, the charges, adding more. */}
+        {!isCancelled && (
+          <div className="grid min-w-0 gap-5">
+            {canInvoice && statement && <FinalizeForm orderId={order.id} total={formatINR(statement.total)} />}
 
-        {statement && can(me.role, "statement.print") && <StatementCard statement={statement} orderId={order.id} received={money.received} refunded={money.refunded} />}
-
-        {isOpen && can(me.role, "return.create") && returnable.length > 0 && (
-          <ReturnForm orderId={order.id} lines={returnable} canBackdate={can(me.role, "date.backdate")} today={businessToday()} />
-        )}
-
-        {order.status !== "CANCELLED" && (activeLines.length > 0 || payments.length > 0) && (
-          <PaymentsCard payments={payments} due={due} invoiced={!!liveInvoice} received={money.received} refunded={money.refunded} balance={balance} />
-        )}
-        {order.status !== "CANCELLED" && can(me.role, "payment.create") && (isOpen || balance > 0) && (
-          <PaymentForm orderId={order.id} isAdvance={!liveInvoice} due={liveInvoice ? formatINR(balance) : null} />
-        )}
-        {liveInvoice && balance < 0 && can(me.role, "refund.create") && <RefundForm orderId={order.id} excess={formatINR(-balance)} />}
-
-        {invoices.length > 0 && (
-          <Card className="lg:col-span-2">
-            <CardHeader>
-              <CardTitle>{ti("invoicesTitle")}</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <ul className="divide-y text-sm" data-testid="order-invoices">
-                {invoices.map((i) => (
-                  <li key={i.id} className={cn("flex flex-wrap justify-between gap-x-3 py-2", i.status === "CANCELLED" && "text-muted-foreground")}>
-                    <span>
-                      <Link href={`/invoices/${i.id}`} className={cn("font-medium underline-offset-4 hover:underline", i.status === "CANCELLED" && "line-through")}>
-                        {i.invoiceNo}
-                      </Link>{" "}
-                      · {formatDate(fromDbDate(i.invoiceDate))} · {ti(`statusName.${i.status}`)}
-                      {i.cancelReason && <> — “{i.cancelReason}”</>}
-                    </span>
-                    <span className="tabular-nums">{formatINR(toPaise(i.total))}</span>
-                  </li>
-                ))}
-              </ul>
-            </CardContent>
-          </Card>
-        )}
-
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle>{tr("historyTitle")}</CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-4 text-sm" data-testid="returns-history">
-            {order.returns.length === 0 && <p className="text-muted-foreground">{tr("noReturns")}</p>}
-            {order.returns.map((r) => (
-              <section key={r.id} className={cn(r.status === "VOIDED" && "text-muted-foreground")}>
-                <h3 className="text-xs text-muted-foreground">
-                  #{r.id} · {tr("returnBy", { date: formatDate(fromDbDate(r.returnDate)), name: r.receivedBy.fullName })}
-                  {r.isBackdated && <span className="ml-2 rounded bg-amber-500/15 px-1.5 text-amber-800 dark:text-amber-300">{tr("backdated")}</span>}
-                </h3>
-                <ul className={cn("mt-1 space-y-1", r.status === "VOIDED" && "line-through")}>
-                  {r.lines.map((l) => (
-                    <li key={l.id} className="flex flex-wrap justify-between gap-x-3">
-                      <span>
-                        {name(l.issueLine.product)}
-                        {l.issueLine.unit ? ` ${l.issueLine.unit.serialNo}` : ` × ${l.quantity}`}{" "}
-                        <span
-                          className={cn(
-                            "rounded px-1.5 text-xs",
-                            l.condition === "GOOD" && "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
-                            l.condition === "DAMAGED" && "bg-amber-500/10 text-amber-800 dark:text-amber-300",
-                            l.condition === "LOST" && "bg-destructive/10 text-destructive",
+            {isOpen && <Card>
+              <CardHeader>
+                <CardTitle>{t("itemsOutTitle")}</CardTitle>
+                {piecesOut > 0 && <CardDescription>{t("piecesOut", { count: piecesOut })}</CardDescription>}
+              </CardHeader>
+              <CardContent>
+                {out.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">{t("nothingOut")}</p>
+                ) : (
+                  <ul className="divide-y rounded-lg border text-sm" data-testid="items-out">
+                    {out.map((l) => {
+                      const a = accrued.get(l.id);
+                      return (
+                        <li key={l.id} className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1 px-3 py-3">
+                          <span className="font-medium">
+                            {name(l.product)}
+                            {l.unit && <span className="ml-1.5 font-normal text-muted-foreground">{l.unit.serialNo}</span>}
+                          </span>
+                          <span className="justify-self-end">
+                            <Pill tone="violet">
+                              {t("outstanding")}: <b className="font-semibold tabular-nums">{l.quantity - l.qtyReturned}</b>
+                            </Pill>
+                          </span>
+                          <span className="text-xs text-muted-foreground tabular-nums">
+                            {t("issuedOn")} {formatDate(l.issueDate)} · {t("perDay", { rate: formatINR(toPaise(l.dailyRate)) })}
+                            {l.qtyReturned > 0 && (
+                              <>
+                                {" "}
+                                · {t("returned")} {l.qtyReturned}/{l.quantity}
+                              </>
+                            )}
+                          </span>
+                          {a && (
+                            <span className="text-right text-xs text-muted-foreground tabular-nums">
+                              {tr("days", { count: a.daysSoFar })} · <b className="text-sm font-semibold text-foreground">{formatINR(a.accrued)}</b>
+                            </span>
                           )}
-                        >
-                          {tr(`condition.${l.condition}`)}
-                        </span>
-                        {l.damageNote && <span className="text-muted-foreground"> — “{l.damageNote}”</span>}
-                      </span>
-                      <span className="text-right tabular-nums text-muted-foreground">
-                        {tr("days", { count: l.days })} · {tr("rent", { amount: formatINR(toPaise(l.rentAmount)) })}
-                        {toPaise(l.damageAmount) > 0 && <> · {tr("chargeAmount", { amount: formatINR(toPaise(l.damageAmount)) })}</>}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                {r.notes && <p className="text-muted-foreground">“{r.notes}”</p>}
-                {r.status === "VOIDED" && (
-                  <p className="text-xs">{tr("voidedBy", { name: r.voidedBy?.fullName ?? "—", reason: r.voidReason ?? "" })}</p>
+                        </li>
+                      );
+                    })}
+                  </ul>
                 )}
-              </section>
-            ))}
-          </CardContent>
-        </Card>
+              </CardContent>
+            </Card>}
 
-        {isOpen && can(me.role, "issue.create") && (
-          <IssueForm
-            orderId={order.id}
-            products={products}
-            canBackdate={can(me.role, "date.backdate")}
-            today={businessToday()}
-            minDate={fromDbDate(order.openedOn)}
-          />
+            {statement && (
+              <BillBreakdown
+                statement={statement}
+                final={liveInvoice ? { total: toPaise(liveInvoice.total), discount: toPaise(liveInvoice.discountAmount) } : undefined}
+              />
+            )}
+
+            {canIssue && (
+              <IssueForm
+                requestId={randomUUID()}
+                orderId={order.id}
+                products={products}
+                canBackdate={can(me.role, "date.backdate")}
+                today={businessToday()}
+                minDate={fromDbDate(order.openedOn)}
+              />
+            )}
+          </div>
         )}
 
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("historyTitle")}</CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-4 text-sm">
-            {order.issues.length === 0 && <p className="text-muted-foreground">{t("nothingOut")}</p>}
-            {order.issues.map((issue) => (
-              <section key={issue.id}>
-                <h3 className="text-xs text-muted-foreground">
-                  {t("issueBy", { date: formatDate(fromDbDate(issue.issueDate)), name: issue.issuedBy.fullName })}
-                  {issue.isBackdated && <span className="ml-2 rounded bg-amber-500/15 px-1.5 text-amber-800 dark:text-amber-300">{t("backdated")}</span>}
-                </h3>
-                {issue.notes && <p className="text-muted-foreground">“{issue.notes}”</p>}
-                <ul className="mt-1 space-y-1">
-                  {issue.lines.map((l) => (
-                    <li key={l.id} className={cn(l.status === "VOIDED" && "text-muted-foreground")}>
-                      <span className={cn(l.status === "VOIDED" && "line-through")}>
-                        {name(l.product)}
-                        {l.unit ? ` ${l.unit.serialNo}` : ` × ${l.quantity}`} · {formatINR(toPaise(l.dailyRate))}
-                      </span>
-                      {l.status === "VOIDED" && (
-                        <div className="text-xs">
-                          {t("voided")} — {t("voidedBy", { name: l.voidedBy?.fullName ?? "—", reason: l.voidReason ?? "" })}
-                        </div>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ))}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>{t("changesTitle")}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ul className="space-y-1 text-sm">
-              {trail.map((a) => (
-                <li key={String(a.id)}>
-                  <span className="text-muted-foreground">{formatDateTime(a.createdAt)}</span> · <code className="text-xs">{a.action}</code> ·{" "}
-                  {a.actor?.fullName ?? "—"}
-                  {a.reason && <span className="text-muted-foreground"> — “{a.reason}”</span>}
-                </li>
-              ))}
-            </ul>
-            {order.notes && <p className="mt-3 text-sm whitespace-pre-line">{order.notes}</p>}
-            <p className="mt-3 text-xs text-muted-foreground">{t("createdBy", { name: order.createdBy.fullName })}</p>
-          </CardContent>
-        </Card>
-
-        {isOpen && isAdmin && <VoidReturnForm orderId={order.id} returns={voidableReturns} />}
-        {isAdmin && <VoidPaymentForm orderId={order.id} payments={voidablePayments} />}
-        {isOpen && isAdmin && <VoidLineForm orderId={order.id} lines={voidable.map((l) => ({ id: l.id, label: lineLabel(l) }))} />}
-        {isOpen && can(me.role, "record.cancel") && <CancelOrderForm orderId={order.id} />}
+        {/* Right: the money — what is owed, what came in, and taking more. */}
+        <div className={cn("grid min-w-0 gap-5", isCancelled && "contents")}>
+          {(!isCancelled || payments.length > 0) && (
+            <MoneyCard
+              orderId={order.id}
+              statement={statement}
+              liveInvoice={liveInvoice}
+              payments={payments}
+              received={money.received}
+              refunded={money.refunded}
+              balance={balance}
+              canPrint={can(me.role, "statement.print")}
+            />
+          )}
+          {(canPay || canRefund) && (
+            <div className="grid min-w-0 gap-5">
+              {canPay && <PaymentForm orderId={order.id} requestId={randomUUID()} isAdvance={!liveInvoice} due={liveInvoice ? formatINR(balance) : null} />}
+              {canRefund && <RefundForm orderId={order.id} requestId={randomUUID()} excess={formatINR(-balance)} />}
+            </div>
+          )}
+        </div>
       </div>
+
+      <div className="mt-5">
+        <OrderHistory order={order} trail={trail} />
+      </div>
+
+      {showCorrections && (
+        <Card className="mt-5 has-[[data-slot=card-content]:empty]:hidden" data-testid="corrections">
+          <CardHeader>
+            <CardTitle>{t("correctionsTitle")}</CardTitle>
+            <CardDescription>{t("correctionsHint")}</CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-x-8 gap-y-6 md:grid-cols-2">
+            {!isCancelled && <VoidReturnForm orderId={order.id} returns={voidableReturns} />}
+            {liveInvoice && can(me.role, "invoice.discount") && <DiscountForm billId={liveInvoice.id} />}
+            <VoidPaymentForm orderId={order.id} payments={voidablePayments} />
+            {isOpen && <VoidLineForm orderId={order.id} lines={voidable.map((l) => ({ id: l.id, label: lineLabel(l) }))} />}
+            {isOpen && can(me.role, "record.cancel") && <CancelOrderForm orderId={order.id} />}
+          </CardContent>
+        </Card>
+      )}
     </>
   );
 }

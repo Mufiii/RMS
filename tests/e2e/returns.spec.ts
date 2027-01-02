@@ -1,8 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 
 // Runs after rentals.spec (alphabetical, one worker) and uses its orders:
-//   ORD/…/0001 (Ravi Kumar): Steel prop × 20 and Generator G5-001, issued today
-//   ORD/…/0002 (Ravi's brother): Steel prop × 10, issued 3 days ago (backdated), ₹10/day
+//   ORD-0001 (Ravi Kumar): Steel prop × 20 and Generator G5-001, issued today
+//   ORD-0002 (Ravi's brother): Steel prop × 10, issued 3 days ago (backdated), ₹10/day
 test.describe.configure({ mode: "serial" });
 
 async function login(page: Page, username: string, password: string, home: RegExp) {
@@ -19,6 +19,10 @@ const ok = (page: Page, text: string) => expect(page.locator("p[role=status]").f
 const fail = (page: Page, text: string) => expect(page.locator("p[role=alert]").filter({ hasText: text })).toBeVisible();
 const line = (page: Page, label: string) => page.getByTestId("return-lines").locator("li").filter({ hasText: label });
 const history = (page: Page) => page.getByTestId("returns-history");
+const popup = (page: Page) => page.getByRole("dialog");
+const openReturn = (page: Page) => page.getByRole("link", { name: "Record return" }).click();
+const returning = (page: Page, label: string) => line(page, label).getByLabel(/Returning quantity/);
+const confirm = (page: Page) => page.getByRole("button", { name: "Confirm return" }).click();
 
 function daysAgo(n: number) {
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
@@ -29,28 +33,37 @@ function daysAgo(n: number) {
 
 async function openOrder(page: Page, no: string) {
   await page.goto(`/orders?status=all&q=${no}`);
-  await main(page).getByRole("link", { name: new RegExp(`/${no.padStart(4, "0")}`) }).click();
+  await main(page).getByRole("link", { name: new RegExp(`ORD-${no.padStart(4, "0")}$`) }).click();
 }
 
 test("staff record a mixed return: good, damaged (charged) and lost (charged), plus a damaged generator", async ({ page }) => {
   await asStaff(page);
   await openOrder(page, "1");
+  await expect(popup(page)).toHaveCount(0); // nothing on the page until asked for
+  await openReturn(page);
+  await expect(popup(page)).toContainText("21 pieces outstanding");
   await expect(page.getByLabel("Return date")).toHaveCount(0); // staff can't backdate
+  await expect(page.getByRole("button", { name: "Confirm return" })).toBeDisabled();
 
   const props = line(page, "Steel prop 3 m");
-  await props.getByLabel("Good").fill("12");
-  await props.getByLabel("Damaged").fill("3");
+  await returning(page, "Steel prop 3 m").fill("16");
+  await expect(props.getByLabel("Damaged", { exact: true })).toHaveCount(0); // good unless said otherwise
+  await page.getByLabel("Report damaged or lost items").check();
+  await props.getByLabel("Damaged", { exact: true }).fill("3");
   await props.getByLabel(/Damage charge/).fill("150");
   await props.getByLabel(/What is damaged/).fill("Bent");
-  await props.getByLabel("Lost").fill("1");
+  await props.getByLabel("Lost", { exact: true }).fill("1");
   await props.getByLabel(/Loss charge/).fill("800");
   await props.getByLabel(/Note on the loss/).fill("Missing at site");
   const gen = line(page, "Generator 5 kVA G5-001");
-  await gen.getByLabel("Damaged").check();
+  await gen.getByRole("button", { name: /One more/ }).click();
+  await gen.getByLabel("Damaged", { exact: true }).check();
   await gen.getByLabel(/What is damaged/).fill("Starter broken");
-  await page.getByRole("button", { name: "Record return" }).click();
+  await expect(page.getByTestId("return-summary")).toContainText("17 of 21");
+  await confirm(page);
 
   await ok(page, "Return recorded");
+  await expect(popup(page)).toHaveCount(0);
   await expect(page.getByTestId("items-out").locator("li")).toHaveCount(1);
   await expect(page.getByTestId("items-out")).toContainText("Out: 4");
   await expect(history(page)).toContainText("Steel prop 3 m × 12");
@@ -60,14 +73,29 @@ test("staff record a mixed return: good, damaged (charged) and lost (charged), p
   await expect(history(page)).toContainText("Generator 5 kVA G5-001");
 });
 
-test("the server refuses returning more than is out", async ({ page }) => {
+test("neither the popup nor the server allows returning more than is out", async ({ page }) => {
   await asStaff(page);
-  await openOrder(page, "1");
-  const props = line(page, "Steel prop 3 m");
-  await props.getByLabel("Good").evaluate((el: HTMLInputElement) => el.removeAttribute("max"));
-  await props.getByLabel("Good").fill("5");
-  await page.getByRole("button", { name: "Record return" }).click();
+  await page.goto("/orders?status=all&q=1");
+  // The shortcut in the orders list lands straight in the popup.
+  await main(page).getByRole("button", { name: "Actions for order ORD-0001" }).click();
+  await page.getByRole("menuitem", { name: "Record return" }).click();
+  await returning(page, "Steel prop 3 m").fill("5");
+  await expect(returning(page, "Steel prop 3 m")).toHaveValue("4");
+  // Bypass the popup (edit the posted field) to prove the server checks too.
+  await popup(page)
+    .locator('input[name="entries"]')
+    .evaluate((el: HTMLInputElement) => {
+      el.value = el.value.replace('"good":4', '"good":5');
+    });
+  await confirm(page);
   await fail(page, "Only 4 of Steel prop 3 m are out");
+
+  // Closing and reopening starts clean.
+  await page.keyboard.press("Escape");
+  await expect(popup(page)).toHaveCount(0);
+  await openReturn(page);
+  await expect(returning(page, "Steel prop 3 m")).toHaveValue("0");
+  await expect(popup(page).getByRole("alert")).toHaveCount(0);
 });
 
 test("stock moved: damaged to repair, lost written off, generator under repair", async ({ page }) => {
@@ -82,20 +110,31 @@ test("stock moved: damaged to repair, lost written off, generator under repair",
   await expect(main(page).locator("li").filter({ hasText: "G5-001" }).first()).toContainText("Under repair");
 });
 
-test("'all back in good condition' finishes the order", async ({ page }) => {
+test("'Return all' finishes the order and the next step changes", async ({ page }) => {
   await asStaff(page);
   await openOrder(page, "1");
-  await page.getByRole("button", { name: "All back in good condition" }).click();
-  await expect(line(page, "Steel prop 3 m").getByLabel("Good")).toHaveValue("4");
-  await page.getByRole("button", { name: "Record return" }).click();
-  await ok(page, "Everything on this order has been returned");
-  await expect(page.getByText("Nothing is out on this order.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Record return" })).toHaveCount(0);
+  await openReturn(page);
+  await page.getByRole("button", { name: "Return all" }).click();
+  await expect(returning(page, "Steel prop 3 m")).toHaveValue("4");
+  await expect(page.getByTestId("return-summary")).toContainText("4 of 4");
+  await confirm(page);
+  // No invoice step: the last return finalizes the charges.
+  await expect(page.getByTestId("closed-notice")).toContainText("All items returned. Final charges:");
+  await expect(page.getByRole("link", { name: "Record return" })).toHaveCount(0);
+  await expect(page.getByTestId("order-progress")).toContainText("Returned");
 });
 
 test("admin voids a wrong return: items go back out and stock is reversed", async ({ page }) => {
   await asAdmin(page);
   await openOrder(page, "1");
+  // A refused void must keep the chosen record, not jump back to the first one.
+  const chosen = page.getByLabel("Return", { exact: true });
+  await chosen.selectOption({ index: 1 });
+  const value = await chosen.inputValue();
+  await page.getByLabel("Reason", { exact: true }).first().fill("   ");
+  await page.getByRole("button", { name: "Void return" }).click();
+  await expect(page.getByText("Please enter a reason (at least 3 characters)")).toBeVisible();
+  await expect(chosen).toHaveValue(value);
   await page.getByLabel("Return", { exact: true }).selectOption({ index: 0 }); // the first (mixed) return
   await page.getByLabel("Reason", { exact: true }).first().fill("Counted wrongly");
   await page.getByRole("button", { name: "Void return" }).click();
@@ -109,17 +148,19 @@ test("admin voids a wrong return: items go back out and stock is reversed", asyn
 test("admin records a backdated return; rent counts the right days; not before the issue date", async ({ page }) => {
   await asAdmin(page);
   await openOrder(page, "2");
-  const props = line(page, "Steel prop 3 m");
+  await openReturn(page);
 
-  await props.getByLabel("Good").fill("10");
+  await returning(page, "Steel prop 3 m").fill("10");
   await page.getByLabel("Return date").fill(daysAgo(4));
-  await page.getByRole("button", { name: "Record return" }).click();
+  await confirm(page);
   await fail(page, "was issued on");
 
-  await props.getByLabel("Good").fill("10");
+  // A refused return keeps what was entered.
+  await expect(returning(page, "Steel prop 3 m")).toHaveValue("10");
   await page.getByLabel("Return date").fill(daysAgo(1));
-  await page.getByRole("button", { name: "Record return" }).click();
-  await ok(page, "Everything on this order has been returned");
+  await confirm(page);
+  await ok(page, "Return recorded");
+  await expect(page.getByTestId("closed-notice")).toContainText("Final charges: ₹300.00");
   // Issued 3 days ago, returned yesterday → 3 calendar days inclusive: 10 × ₹10 × 3.
   await expect(history(page)).toContainText("3 days · rent ₹300.00");
   await expect(history(page)).toContainText("backdated");

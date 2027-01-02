@@ -15,7 +15,8 @@ async function getBrowser(): Promise<Browser> {
     if (b?.isConnected()) return b;
   }
   const { chromium } = await import("playwright");
-  browser = chromium.launch({ args: ["--disable-dev-shm-usage"] });
+  // No font hinting: on Linux it spaces letters unevenly ("Test Custom er").
+  browser = chromium.launch({ args: ["--disable-dev-shm-usage", "--font-render-hinting=none"] });
   return browser;
 }
 

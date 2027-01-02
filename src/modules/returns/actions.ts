@@ -1,5 +1,6 @@
 "use server";
 
+import { readRequestId } from "@/lib/idempotency";
 import { revalidatePath } from "next/cache";
 import { getTranslations } from "next-intl/server";
 import { errorState, formValues, zodFieldErrors, type FormState } from "@/lib/action";
@@ -20,7 +21,7 @@ export async function recordReturnAction(_prev: FormState, formData: FormData): 
     const actor = await requireActionPermission("return.create");
     const parsed = recordReturnSchema.safeParse(Object.fromEntries(formData));
     if (!parsed.success) return { ok: false, fieldErrors: await zodFieldErrors(parsed.error), values };
-    await recordReturn(actor, parsed.data);
+    await recordReturn(actor, parsed.data, readRequestId(formData));
     refresh(parsed.data.orderId);
     return { ok: true, message: (await getTranslations("returns"))("recorded"), nonce: Date.now() };
   } catch (e) {

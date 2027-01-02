@@ -3,9 +3,10 @@
 import { useActionState, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, FormMessage, SubmitButton } from "@/components/form";
+import { Field, FormMessage, SubmitButton, keepValues } from "@/components/form";
 import { Label } from "@/components/ui/label";
 import { initialFormState } from "@/lib/form-state";
+import { formatOrderNo } from "@/lib/order-number";
 import { removeLogoAction, updateSettingsAction, uploadLogoAction } from "@/modules/settings/actions";
 
 export type SettingsValues = {
@@ -56,10 +57,13 @@ export function SettingsForm({ initial, fiscalYear }: { initial: SettingsValues;
     receiptPrefix: v("receiptPrefix"),
     refundPrefix: v("refundPrefix"),
   });
-  const example = (p: string) => `${(p || "…").toUpperCase()}/${fiscalYear}/0001`;
+  const example = (k: keyof typeof prefixes) =>
+    k === "orderPrefix"
+      ? formatOrderNo(prefixes[k].toUpperCase(), 1)
+      : `${(prefixes[k] || "…").toUpperCase()}/${fiscalYear}/0001`;
 
   return (
-    <form action={action} className="grid gap-4">
+    <form action={action} onReset={keepValues} className="grid gap-4">
       <FormMessage message={state.message} ok={state.ok} />
 
       <Card>
@@ -83,7 +87,9 @@ export function SettingsForm({ initial, fiscalYear }: { initial: SettingsValues;
           <CardDescription>{t("numbersHint")}</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-4">
-          {(["orderPrefix", "invoicePrefix", "receiptPrefix", "refundPrefix"] as const).map((k) => (
+          {/* Numbers the internal charge records; not printed, so not editable here. */}
+          <input type="hidden" name="invoicePrefix" value={v("invoicePrefix")} />
+          {(["orderPrefix", "receiptPrefix", "refundPrefix"] as const).map((k) => (
             <Field
               key={k}
               label={t(k)}
@@ -95,7 +101,7 @@ export function SettingsForm({ initial, fiscalYear }: { initial: SettingsValues;
               value={prefixes[k]}
               onChange={(e) => setPrefixes((p) => ({ ...p, [k]: e.target.value.toUpperCase() }))}
               error={err[k]}
-              hint={<span className="font-mono">{example(prefixes[k])}</span>}
+              hint={<span className="font-mono">{example(k)}</span>}
             />
           ))}
         </CardContent>

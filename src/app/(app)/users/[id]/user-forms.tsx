@@ -3,7 +3,7 @@
 import { useActionState } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, FormMessage, SelectField, SubmitButton } from "@/components/form";
+import { Field, FormMessage, SelectField, SubmitButton, keepValues } from "@/components/form";
 import { initialFormState } from "@/lib/form-state";
 import { resetPasswordAction, setUserActiveAction, updateUserAction } from "@/modules/users/actions";
 
@@ -23,7 +23,7 @@ export function EditUserForm({
         <CardTitle>{t("users.editTitle")}</CardTitle>
       </CardHeader>
       <CardContent>
-        <form action={action} className="grid gap-4">
+        <form action={action} onReset={keepValues} className="grid gap-4">
           <input type="hidden" name="id" value={user.id} />
           <FormMessage message={state.message} ok={state.ok} />
           <Field

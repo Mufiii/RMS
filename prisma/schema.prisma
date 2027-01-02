@@ -249,6 +249,10 @@ model Customer {
   /// Shown as the customer number.
   id            Int      @id @default(autoincrement())
   name          String
+  /// Name in Malayalam, as the shop knows the customer.
+  nameMl        String?  @map("name_ml")
+  /// Trade or business (e.g. Electrician, Goods Auto, Well work).
+  work          String?
   /// Digits only, normalised (see modules/customers/phone.ts). Not unique: families share numbers.
   phone         String
   altPhone      String?  @map("alt_phone")
@@ -407,7 +411,8 @@ model Invoice {
   cancelledAt     DateTime?     @map("cancelled_at") @db.Timestamptz
   cancelReason    String?       @map("cancel_reason")
 
-  lines InvoiceLine[]
+  lines    InvoiceLine[]
+  payments Payment[]
 
   @@index([orderId])
   @@index([invoiceDate])
@@ -475,8 +480,33 @@ model Payment {
   receivedBy   User        @relation("PaymentReceivedBy", fields: [receivedById], references: [id], onDelete: Restrict)
   createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz
 
+  // Receipt snapshot: fixed at entry and never updated, so a reprint shows what was handed over.
+  /// Customer's name and phone when the money was entered.
+  customerName  String   @map("customer_name")
+  customerPhone String   @map("customer_phone")
+  /// The order's live ISSUED invoice at entry; all three null for an ADVANCE (no invoice yet).
+  invoiceId     Int?     @map("invoice_id")
+  invoice       Invoice? @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  invoiceNo     String?  @map("invoice_no")
+  invoiceTotal  Decimal? @map("invoice_total") @db.Decimal(12, 2)
+  /// Net paid on the order right after this entry: active advances + payments − active refunds, this one included.
+  paidToDate    Decimal  @map("paid_to_date") @db.Decimal(12, 2)
+  /// invoiceTotal − paidToDate (negative = excess held); null when there was no live invoice.
+  balanceAfter  Decimal? @map("balance_after") @db.Decimal(12, 2)
+
   @@index([orderId])
   @@index([customerId])
   @@index([paymentDate])
+  @@index([invoiceId])
   @@map("payments")
+}
+
+/// A submitted money or stock form, so that a repeat returns the first result (src/lib/idempotency.ts).
+model RequestKey {
+  id          String   @id @db.Uuid
+  fingerprint String
+  resultId    Int?     @map("result_id")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("request_keys")
 }

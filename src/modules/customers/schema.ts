@@ -31,6 +31,8 @@ const optionalPhone = z
 export const customerSchema = z
   .object({
     name: z.string().trim().min(1, "validation.required").max(100, "validation.tooLong"),
+    nameMl: optionalText(100),
+    work: optionalText(100),
     phone,
     altPhone: optionalPhone,
     address: optionalText(500),

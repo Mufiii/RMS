@@ -17,6 +17,7 @@ const eslintConfig = defineConfig([
     ".next-devsmoke/**",
     "test-results/**",
     "playwright-report/**",
+    ".claude/**",
   ]),
   {
     rules: {

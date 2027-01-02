@@ -160,6 +160,17 @@ async function createInvoiceTx(tx: Tx, actor: Actor, order: RentalOrder, discoun
   return invoice;
 }
 
+/**
+ * Finalizes the charges (an invoice row, internal only) as soon as every piece on
+ * the order is back or written off. Does nothing while anything is still out.
+ * The order must be locked and OPEN.
+ */
+export async function finalizeIfAllBack(tx: Tx, actor: Actor, order: RentalOrder) {
+  const lines = await tx.issueLine.findMany({ where: { orderId: order.id, status: "ACTIVE" }, select: { quantity: true, qtyReturned: true } });
+  if (lines.length === 0 || lines.some((l) => l.qtyReturned < l.quantity)) return null;
+  return createInvoiceTx(tx, actor, order, { amount: null, reason: null });
+}
+
 /** Generates the final invoice. Staff can't give a discount; admins can, with a reason. */
 export async function createInvoice(actor: Actor, input: { orderId: number; discount: string | null; discountReason: string | null }) {
   return withTx(async (tx) => {
@@ -168,7 +179,7 @@ export async function createInvoice(actor: Actor, input: { orderId: number; disc
   });
 }
 
-async function cancelInvoiceTx(tx: Tx, actor: Actor, invoiceId: number, reason: string) {
+export async function cancelInvoiceTx(tx: Tx, actor: Actor, invoiceId: number, reason: string) {
   const found = await tx.invoice.findUnique({ where: { id: invoiceId }, select: { orderId: true } });
   if (!found) throw new DomainError("invoices.notFound");
   const order = await lockOrder(tx, found.orderId);

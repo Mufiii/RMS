@@ -14,7 +14,7 @@ One Next.js application contains the UI, the server logic and the PDF generation
 
 | Concern | Choice | Notes |
 |---|---|---|
-| Framework | Next.js 16 (App Router) + TypeScript (strict) | `output: "standalone"`. **Cache Components is off**: every screen is per-user and must show live stock and money, so request-time rendering is the safer model. |
+| Framework | Next.js 16 (App Router) + TypeScript (strict) | Runs with `next start` (docs/04-deployment.md). **Cache Components is off**: every screen is per-user and must show live stock and money, so request-time rendering is the safer model. |
 | UI | Tailwind CSS + shadcn/ui | Mobile-first layouts |
 | Backend | Server Actions (all mutations from forms), Route Handlers (PDF download, health check) | |
 | Database | PostgreSQL 18 | Same major version in dev, shop PC and VPS |
@@ -138,7 +138,7 @@ Isolation level: READ COMMITTED (the PostgreSQL default) is enough, because of t
 | **Void / cancel** (admin) | Lock the target + order → require a reason → set status VOIDED/CANCELLED (never delete) → reverse the stock effects where relevant → audit |
 | **Stock adjustment** (admin) | Lock the product → insert StockMovement → update counters (CHECK enforced) → audit |
 
-Document numbers use a `number_sequence` row per (document type, financial year), updated with `UPDATE … RETURNING` inside the same transaction. A rollback also rolls back the number, so there are never gaps.
+Invoice, receipt and refund numbers use a `number_sequences` row per (document type, financial year); order numbers use one all-time row (`ORDER`, `ALL`) so `ORD-0001` is never repeated. Each is upserted with `RETURNING` inside the same transaction. A rollback also rolls back the number, so there are never gaps.
 
 **Why stock counters rather than computing availability every time:** counters on `product` (`qty_owned`, `qty_out`, `qty_repair`) are updated only inside these transactions and protected by `CHECK (qty_out + qty_repair <= qty_owned)`. That gives a hard database guarantee and fast queries. The full history stays in the issue, return and stock-movement tables, and a reconciliation test (and a hidden admin check) recomputes the counters from that history to prove they agree.
 
@@ -160,7 +160,7 @@ balance                            = invoiceTotal − Σ payments + Σ refunds
 ## 8. Documents (PDF)
 
 - **Output format: thermal roll slips.** All three documents (final invoice, running statement, payment receipt) print on a thermal receipt printer. The default is **80 mm (3 inch) paper, about 72 mm printable**, single column, with continuous length (a long invoice is just a longer slip). The paper width is a **business setting** (`print.paperWidthMm`, default 80), so 58 mm or an A4 layout can be added later without code restructuring.
-- `/print/invoice/[id]`, `/print/statement/[orderId]` and `/print/receipt/[id]` are plain, print-optimised React pages with bilingual labels. CSS uses `@page { size: <width>mm auto; margin: 0 }` and a fixed content width. Item rows are laid out to fit the narrow width: name on one line, then qty × rate × days = amount on the next.
+- `/print/invoice/[id]`, `/print/statement/[orderId]` and `/print/receipt/[id]` are plain, print-optimised React pages with Malayalam labels, sharing one frame (`src/app/print/slip.tsx`): logo and shop header, black title bar, customer block, numbers and date/time, the body, then the thank-you footer. CSS uses `@page { size: <width>mm auto; margin: 0 }` and a fixed content width. Items print as a four-column table (item, days, rate, amount) on 80 mm; on 58 mm the item name moves to its own line above the figures.
 - **Printing goes through the OS printer driver** (Windows or Android system printing), never raw ESC/POS, because ESC/POS cannot render Malayalam script. This works whether the printer is USB, Bluetooth or network attached; the connection type is not decided yet and does not affect the code.
 - `/api/pdf/[doc]/[id]` checks permissions, then reuses one shared Playwright browser that opens the print page (forwarding the user's session cookie) and returns `page.pdf()` at the configured roll width (for sharing on WhatsApp, etc.). Users normally just press Print in the browser.
 - Invoices are rendered from their **stored snapshot**, so an old invoice always reprints exactly as it was issued.
@@ -169,7 +169,7 @@ balance                            = invoiceTotal − Σ payments + Σ refunds
 
 - `messages/en.json` and `messages/ml.json`. Each user picks a language, and it is switchable from the header.
 - Numbers and currency always use Indian grouping (`en-IN`). Dates use DD-MM-YYYY.
-- Printed documents use bilingual labels, independent of the UI language.
+- Printed documents use Malayalam labels, independent of the UI language.
 - Customer and product names are stored as typed (no translation). Products get an optional `name_ml` field for the Malayalam display name.
 
 ## 10. Audit trail

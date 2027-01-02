@@ -3,19 +3,22 @@
 import { useActionState } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, FormMessage, SelectField, SubmitButton } from "@/components/form";
+import { useFlashMessage } from "@/components/flash";
+import { Field, FormMessage, keepValues, SelectField, SubmitButton, useSuccessKey } from "@/components/form";
 import { initialFormState } from "@/lib/form-state";
 import { cancelOrderAction, issueItemsAction, voidLineAction } from "@/modules/orders/actions";
 import { type EditorProduct, ItemsEditor } from "../items-editor";
 
 export function IssueForm({
   orderId,
+  requestId,
   products,
   canBackdate,
   today,
   minDate,
 }: {
   orderId: number;
+  requestId: string;
   products: EditorProduct[];
   canBackdate: boolean;
   today: string;
@@ -23,19 +26,24 @@ export function IssueForm({
 }) {
   const t = useTranslations("orders");
   const [state, action] = useActionState(issueItemsAction, initialFormState);
+  const formKey = useSuccessKey(state);
+  const message = useFlashMessage(state);
   const err = state.fieldErrors ?? {};
+  const v = state.values ?? {};
   return (
-    <Card>
+    <Card id="issue" className="scroll-mt-24">
       <CardHeader>
         <CardTitle>{t("issueTitle")}</CardTitle>
+        <CardDescription>{t("issueHint")}</CardDescription>
       </CardHeader>
       <CardContent>
         {/* Remount after success so the editor starts empty again. */}
-        <form key={state.nonce ?? "form"} action={action} className="grid gap-4">
+        <form key={formKey} action={action} onReset={keepValues} className="grid gap-4">
           <input type="hidden" name="orderId" value={orderId} />
-          <FormMessage message={state.message} ok={state.ok} />
+          <input type="hidden" name="requestId" value={requestId} />
+          <FormMessage message={message} ok={state.ok} />
           <ItemsEditor products={products} error={err.lines} />
-          <Field label={t("issueNotes")} name="notes" maxLength={500} error={err.notes} />
+          <Field label={t("issueNotes")} name="notes" maxLength={500} defaultValue={v.notes} error={err.notes} />
           {canBackdate && (
             <Field
               label={t("date")}
@@ -43,7 +51,7 @@ export function IssueForm({
               type="date"
               min={minDate}
               max={today}
-              defaultValue={today}
+              defaultValue={v.date ?? today}
               error={err.date}
               hint={t("dateHint")}
               className="max-w-xs"
@@ -59,17 +67,19 @@ export function IssueForm({
 export function VoidLineForm({ orderId, lines }: { orderId: number; lines: { id: number; label: string }[] }) {
   const t = useTranslations("orders");
   const [state, action] = useActionState(voidLineAction, initialFormState);
-  if (lines.length === 0 && !state.message) return null;
+  const formKey = useSuccessKey(state);
+  const message = useFlashMessage(state);
+  if (lines.length === 0 && !message) return null;
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t("voidTitle")}</CardTitle>
-        <CardDescription>{t("voidHint")}</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form key={state.nonce ?? "form"} action={action} className="grid gap-4">
+    <section className="grid content-start gap-3">
+      <header className="grid gap-1">
+        <h3 className="text-sm font-semibold">{t("voidTitle")}</h3>
+        <p className="text-[13px] text-muted-foreground">{t("voidHint")}</p>
+      </header>
+      <div>
+        <form key={formKey} action={action} onReset={keepValues} className="grid gap-4">
           <input type="hidden" name="orderId" value={orderId} />
-          <FormMessage message={state.message} ok={state.ok} />
+          <FormMessage message={message} ok={state.ok} />
           {lines.length > 0 && (
             <>
               <SelectField label={t("chooseLine")} name="lineId" options={lines.map((l) => ({ value: String(l.id), label: l.label }))} />
@@ -80,30 +90,31 @@ export function VoidLineForm({ orderId, lines }: { orderId: number; lines: { id:
             </>
           )}
         </form>
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }
 
 export function CancelOrderForm({ orderId }: { orderId: number }) {
   const t = useTranslations("orders");
   const [state, action] = useActionState(cancelOrderAction, initialFormState);
+  const message = useFlashMessage(state);
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t("cancelTitle")}</CardTitle>
-        <CardDescription>{t("cancelHint")}</CardDescription>
-      </CardHeader>
-      <CardContent>
+    <section className="grid content-start gap-3">
+      <header className="grid gap-1">
+        <h3 className="text-sm font-semibold">{t("cancelTitle")}</h3>
+        <p className="text-[13px] text-muted-foreground">{t("cancelHint")}</p>
+      </header>
+      <div>
         <form action={action} className="grid gap-4">
           <input type="hidden" name="orderId" value={orderId} />
-          <FormMessage message={state.message} ok={state.ok} />
+          <FormMessage message={message} ok={state.ok} />
           <Field label={t("reason")} name="reason" required minLength={3} maxLength={500} error={state.fieldErrors?.reason} />
           <SubmitButton variant="destructive" className="justify-self-start">
             {t("cancel")}
           </SubmitButton>
         </form>
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }

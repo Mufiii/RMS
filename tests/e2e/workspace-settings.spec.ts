@@ -20,8 +20,8 @@ const PNG_1PX = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUl
 test("admin edits business details and the long-rental threshold; the dashboard follows", async ({ page }) => {
   await asAdmin(page);
   await page.goto("/settings");
-  await expect(page.getByLabel("Invoices", { exact: true })).toHaveValue("INV");
-  await expect(page.getByText(/^INV\/\d{4}-\d{2}\/0001$/)).toBeVisible(); // live example of the next number
+  await expect(page.getByLabel("Invoices", { exact: true })).toHaveCount(0); // internal numbering only
+  await expect(page.getByText(/^RCP\/\d{4}-\d{2}\/\d{4}$/)).toBeVisible(); // live example of the next number
 
   // Two documents can't share a prefix (receipts and refunds share one number series).
   await page.getByLabel("Refunds", { exact: true }).fill("rcp");
@@ -37,7 +37,7 @@ test("admin edits business details and the long-rental threshold; the dashboard 
   await ok(page, "Settings saved");
 
   await page.goto("/dashboard");
-  await expect(page.getByText("Long rentals: 40+ days out")).toBeVisible();
+  await expect(page.getByText("Out 40+ days and not yet returned")).toBeVisible();
   await expect(page.getByText("Nothing has been out 40 days or more.")).toBeVisible(); // the 35-day rental is no longer flagged
 });
 
@@ -63,7 +63,8 @@ test("logo: only real PNG/JPEG files are accepted, and it prints on slips", asyn
   const receipt = page.getByTestId("day-payments").getByRole("link").first();
   await page.goto((await receipt.getAttribute("href"))!);
   await expect(page.locator("main.slip img.logo")).toBeVisible();
-  await expect(page.locator("main.slip h1")).toHaveText("ശ്രീ കൃഷ്ണ മോട്ടോഴ്സ്");
+  await expect(page.locator("main.slip h1")).toHaveText("Sree Krishna Motors");
+  await expect(page.locator("main.slip .thanks")).toContainText("ശ്രീ കൃഷ്ണ മോട്ടോഴ്സ്");
   await expect(page.locator("main.slip")).toContainText("98470 12345");
 
   await page.goto("/settings");

@@ -9,10 +9,14 @@ import "dotenv/config";
 import bcrypt from "bcryptjs";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client";
+import { DEMO_STAFF, demoSeedRefusal } from "../scripts/guards";
 
 const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }) });
 
 async function main() {
+  const refusal = demoSeedRefusal(process.env);
+  if (refusal) throw new Error(refusal);
+
   await db.settings.upsert({
     where: { id: 1 },
     update: {},
@@ -45,12 +49,11 @@ async function main() {
   }
 
   if (process.env.SEED_DEV_DATA === "true") {
-    const exists = await db.user.findUnique({ where: { username: "staff" } });
+    const exists = await db.user.findUnique({ where: { username: DEMO_STAFF.username } });
     if (!exists) {
       await db.user.create({
         data: {
-          username: "staff",
-          fullName: "Demo Staff",
+          ...DEMO_STAFF,
           role: "STAFF",
           passwordHash: await bcrypt.hash("staff1234", 12),
           mustChangePassword: false,

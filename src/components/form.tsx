@@ -1,11 +1,28 @@
 "use client";
 
-import { type ComponentProps, type ReactNode, useId } from "react";
+import { type ComponentProps, type FormEvent, type ReactNode, useId, useState } from "react";
 import { useFormStatus } from "react-dom";
+import { CircleAlert } from "lucide-react";
+import { Notice } from "@/components/notice";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
+import type { FormState } from "@/lib/form-state";
+
+/**
+ * React resets a <form action> after every response, refusals included: selects jump back to their
+ * first option and the next submit records something else. Use as `onReset` to keep what was chosen.
+ * To empty a form after success, remount it with `useSuccessKey`.
+ */
+export const keepValues = (e: FormEvent) => e.preventDefault();
+
+/** A `key` that changes only when an action succeeds, never on a refusal. */
+export function useSuccessKey(state: FormState): number {
+  const [key, setKey] = useState(0);
+  if (state.nonce && state.nonce !== key) setKey(state.nonce);
+  return key;
+}
 
 /** Label + input + translated error, wired for server-action forms. */
 export function Field({
@@ -26,12 +43,12 @@ export function Field({
         name={name}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? `${id}-err` : undefined}
-        className="h-10"
         {...inputProps}
       />
       {hint && !error && <p className="text-xs text-muted-foreground">{hint}</p>}
       {error && (
-        <p id={`${id}-err`} className="text-sm text-destructive">
+        <p id={`${id}-err`} className="flex items-center gap-1.5 text-sm text-destructive">
+          <CircleAlert className="size-4 shrink-0" aria-hidden />
           {error}
         </p>
       )}
@@ -61,7 +78,7 @@ export function SelectField({
         id={id}
         name={name}
         aria-invalid={error ? true : undefined}
-        className="h-10 rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive dark:bg-input/30"
+        className="h-10 rounded-lg border border-input bg-card px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive dark:bg-input/30"
         {...props}
       >
         {options.map((o) => (
@@ -70,15 +87,20 @@ export function SelectField({
           </option>
         ))}
       </select>
-      {error && <p className="text-sm text-destructive">{error}</p>}
+      {error && (
+        <p className="flex items-center gap-1.5 text-sm text-destructive">
+          <CircleAlert className="size-4 shrink-0" aria-hidden />
+          {error}
+        </p>
+      )}
     </div>
   );
 }
 
-export function SubmitButton({ children, className, ...props }: ComponentProps<typeof Button>) {
+export function SubmitButton({ children, className, disabled, ...props }: ComponentProps<typeof Button>) {
   const { pending } = useFormStatus();
   return (
-    <Button type="submit" size="lg" disabled={pending} className={cn("h-10", className)} {...props}>
+    <Button type="submit" size="lg" disabled={pending || disabled} className={cn("h-10", className)} {...props}>
       {pending ? "…" : children}
     </Button>
   );
@@ -87,14 +109,8 @@ export function SubmitButton({ children, className, ...props }: ComponentProps<t
 export function FormMessage({ message, ok }: { message?: string; ok?: boolean }) {
   if (!message) return null;
   return (
-    <p
-      role={ok ? "status" : "alert"}
-      className={cn(
-        "rounded-lg px-3 py-2 text-sm",
-        ok ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "bg-destructive/10 text-destructive",
-      )}
-    >
+    <Notice tone={ok ? "success" : "error"} className="mb-0">
       {message}
-    </p>
+    </Notice>
   );
 }

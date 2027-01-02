@@ -5,16 +5,17 @@ import { useTranslations } from "next-intl";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Field, FormMessage, SelectField, SubmitButton } from "@/components/form";
+import { Field, FormMessage, keepValues, SelectField, SubmitButton, useSuccessKey } from "@/components/form";
 import { initialFormState } from "@/lib/form-state";
 import { MANUAL_MOVEMENTS, REASON_REQUIRED, UNIT_TRANSITIONS, type UnitAction } from "@/modules/inventory/client-safe";
 import { addUnitsAction, adjustQuantityAction, unitActionAction } from "@/modules/inventory/actions";
 import { toggleProductAction } from "@/modules/products/actions";
 
 /** Quantity products: one form for every manual movement. */
-export function AdjustQuantityForm({ productId }: { productId: number }) {
+export function AdjustQuantityForm({ productId, requestId }: { productId: number; requestId: string }) {
   const t = useTranslations("stock");
   const [state, action] = useActionState(adjustQuantityAction, initialFormState);
+  const formKey = useSuccessKey(state);
   const [type, setType] = useState<string>("PURCHASE");
   const needsReason = (REASON_REQUIRED as readonly string[]).includes(type);
   return (
@@ -23,8 +24,9 @@ export function AdjustQuantityForm({ productId }: { productId: number }) {
         <CardTitle>{t("adjustTitle")}</CardTitle>
       </CardHeader>
       <CardContent>
-        <form key={state.nonce ?? "form"} action={action} className="grid gap-4">
+        <form key={formKey} action={action} onReset={keepValues} className="grid gap-4">
           <input type="hidden" name="productId" value={productId} />
+          <input type="hidden" name="requestId" value={requestId} />
           <FormMessage message={state.message} ok={state.ok} />
           <SelectField
             label={t("type")}
@@ -73,6 +75,7 @@ export function AdjustQuantityForm({ productId }: { productId: number }) {
 export function AddUnitsForm({ productId }: { productId: number }) {
   const t = useTranslations();
   const [state, action] = useActionState(addUnitsAction, initialFormState);
+  const formKey = useSuccessKey(state);
   const serialsId = useId();
   return (
     <Card>
@@ -80,7 +83,7 @@ export function AddUnitsForm({ productId }: { productId: number }) {
         <CardTitle>{t("stock.addUnitsTitle")}</CardTitle>
       </CardHeader>
       <CardContent>
-        <form key={state.nonce ?? "form"} action={action} className="grid gap-4">
+        <form key={formKey} action={action} onReset={keepValues} className="grid gap-4">
           <input type="hidden" name="productId" value={productId} />
           <FormMessage message={state.message} ok={state.ok} />
           <SelectField
@@ -98,7 +101,6 @@ export function AddUnitsForm({ productId }: { productId: number }) {
               id={serialsId}
               name="serials"
               rows={3}
-              defaultValue={state.ok ? "" : state.values?.serials}
               aria-invalid={state.fieldErrors?.serials ? true : undefined}
             />
             {state.fieldErrors?.serials ? (
@@ -120,6 +122,7 @@ type UnitOption = { id: number; serialNo: string; status: string };
 export function UnitActionForm({ units }: { units: UnitOption[] }) {
   const t = useTranslations();
   const [state, action] = useActionState(unitActionAction, initialFormState);
+  const formKey = useSuccessKey(state);
   const actionable = units.filter((u) => u.status === "AVAILABLE" || u.status === "UNDER_REPAIR");
   const [picked, setUnitId] = useState<string>("");
   // After an action the chosen unit may no longer be actionable; fall back to the first that is.
@@ -136,7 +139,7 @@ export function UnitActionForm({ units }: { units: UnitOption[] }) {
         <CardTitle>{t("stock.unitActionTitle")}</CardTitle>
       </CardHeader>
       <CardContent>
-        <form key={state.nonce ?? "form"} action={action} className="grid gap-4">
+        <form key={formKey} action={action} onReset={keepValues} className="grid gap-4">
           <FormMessage message={state.message} ok={state.ok} />
           <SelectField
             label={t("stock.chooseUnit")}

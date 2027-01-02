@@ -1,15 +1,20 @@
+import { once } from "@/lib/idempotency";
 import type { Role } from "@/generated/prisma/enums";
 import { writeAudit } from "@/lib/audit";
-import { businessToday, fromDbDate, isIsoDate, toDbDate } from "@/lib/dates";
+import { addDays, businessToday, fromDbDate, isIsoDate, toDbDate } from "@/lib/dates";
 import { DomainError } from "@/lib/errors";
 import { can } from "@/lib/permissions";
-import { nextDocumentNumber } from "@/lib/sequences";
+import { nextOrderNumber } from "@/lib/sequences";
 import { type Tx, withTx } from "@/lib/tx";
+import { finalizeIfAllBack } from "@/modules/invoices/service";
 import { available, countersOf } from "@/modules/inventory/client-safe";
 import type { IssueLineInput } from "./schema";
 
 /** The user doing the work; the role decides whether backdating is allowed. */
 export type Actor = { id: number; role: Role };
+
+/** Catches a typo (e.g. 2006 for 2026) without blocking go-live entries from past months. */
+const MAX_BACKDATE_YEARS = 2;
 
 /**
  * Business date for an entry (docs/01-requirements.md §8):
@@ -21,6 +26,9 @@ export function resolveEntryDate(actor: Actor, requested: string | null | undefi
   if (!isIsoDate(requested)) throw new DomainError("orders.dateInvalid");
   if (requested > today) throw new DomainError("orders.futureDate");
   if (!can(actor.role, "date.backdate")) throw new DomainError("orders.backdateForbidden");
+  if (requested < addDays(today, -365 * MAX_BACKDATE_YEARS)) {
+    throw new DomainError("orders.backdateTooOld", { years: MAX_BACKDATE_YEARS });
+  }
   return { date: requested, isBackdated: true };
 }
 
@@ -147,53 +155,59 @@ async function issueItemsTx(
 export async function createOrder(
   actor: Actor,
   input: { customerId: number; siteAddress: string | null; notes: string | null; date: string | null; lines: IssueLineInput[] },
+  requestId?: string,
 ) {
-  return withTx(async (tx) => {
-    // FOR SHARE: blocks a concurrent deactivation of this customer until we commit.
-    const c = await tx.$queryRaw<{ id: number; is_active: boolean; name: string }[]>`
-      SELECT id, is_active, name FROM "customers" WHERE id = ${input.customerId} FOR SHARE`;
-    if (c.length === 0) throw new DomainError("customers.notFound");
-    if (!c[0].is_active) throw new DomainError("orders.customerInactive", { name: c[0].name });
+  return withTx((tx) =>
+    once(tx, requestId, ["order", actor.id, input], (id) => tx.rentalOrder.findUniqueOrThrow({ where: { id } }), async () => {
+      // FOR SHARE: blocks a concurrent deactivation of this customer until we commit.
+      const c = await tx.$queryRaw<{ id: number; is_active: boolean; name: string }[]>`
+        SELECT id, is_active, name FROM "customers" WHERE id = ${input.customerId} FOR SHARE`;
+      if (c.length === 0) throw new DomainError("customers.notFound");
+      if (!c[0].is_active) throw new DomainError("orders.customerInactive", { name: c[0].name });
 
-    const when = resolveEntryDate(actor, input.date);
-    const settings = await tx.settings.findUnique({ where: { id: 1 }, select: { orderPrefix: true } });
-    const orderNo = await nextDocumentNumber(tx, "ORDER", when.date, settings?.orderPrefix ?? "ORD");
-    const order = await tx.rentalOrder.create({
-      data: {
-        orderNo,
-        customerId: input.customerId,
-        siteAddress: input.siteAddress,
-        notes: input.notes,
-        openedOn: toDbDate(when.date),
-        createdById: actor.id,
-      },
-    });
-    await writeAudit(tx, {
-      actorId: actor.id,
-      action: "ORDER_CREATE",
-      entity: "order",
-      entityId: order.id,
-      summary: { orderNo, customerId: input.customerId, openedOn: when.date, backdated: when.isBackdated },
-    });
-    if (input.lines.length > 0) await issueItemsTx(tx, actor, order.id, when, null, input.lines);
-    return order;
-  });
+      const when = resolveEntryDate(actor, input.date);
+      const settings = await tx.settings.findUnique({ where: { id: 1 }, select: { orderPrefix: true } });
+      const orderNo = await nextOrderNumber(tx, settings?.orderPrefix ?? "ORD");
+      const order = await tx.rentalOrder.create({
+        data: {
+          orderNo,
+          customerId: input.customerId,
+          siteAddress: input.siteAddress,
+          notes: input.notes,
+          openedOn: toDbDate(when.date),
+          createdById: actor.id,
+        },
+      });
+      await writeAudit(tx, {
+        actorId: actor.id,
+        action: "ORDER_CREATE",
+        entity: "order",
+        entityId: order.id,
+        summary: { orderNo, customerId: input.customerId, openedOn: when.date, backdated: when.isBackdated },
+      });
+      if (input.lines.length > 0) await issueItemsTx(tx, actor, order.id, when, null, input.lines);
+      return order;
+    }),
+  );
 }
 
 /** Adds items to an open order later (a new issue with its own date). */
 export async function issueItems(
   actor: Actor,
   input: { orderId: number; date: string | null; notes: string | null; lines: IssueLineInput[] },
+  requestId?: string,
 ) {
-  return withTx(async (tx) => {
-    const order = await lockOrder(tx, input.orderId);
-    if (order.status !== "OPEN") throw new DomainError("orders.notOpen");
-    const when = resolveEntryDate(actor, input.date);
-    if (when.date < fromDbDate(order.openedOn)) {
-      throw new DomainError("orders.issueBeforeOpen", { date: fromDbDate(order.openedOn) });
-    }
-    return issueItemsTx(tx, actor, order.id, when, input.notes, input.lines);
-  });
+  return withTx((tx) =>
+    once(tx, requestId, ["issue", actor.id, input], (id) => tx.issue.findUniqueOrThrow({ where: { id } }), async () => {
+      const order = await lockOrder(tx, input.orderId);
+      if (order.status !== "OPEN") throw new DomainError("orders.notOpen");
+      const when = resolveEntryDate(actor, input.date);
+      if (when.date < fromDbDate(order.openedOn)) {
+        throw new DomainError("orders.issueBeforeOpen", { date: fromDbDate(order.openedOn) });
+      }
+      return issueItemsTx(tx, actor, order.id, when, input.notes, input.lines);
+    }),
+  );
 }
 
 /**
@@ -231,6 +245,8 @@ export async function voidIssueLine(actor: Actor, input: { lineId: number; reaso
       reason: input.reason,
       summary: { lineId: line.id, product: line.product.name, serial: line.unit?.serialNo, quantity: line.quantity },
     });
+    // Voiding the last piece still out leaves everything accounted for.
+    await finalizeIfAllBack(tx, actor, order);
   });
 }
 

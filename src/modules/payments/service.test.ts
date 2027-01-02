@@ -9,8 +9,8 @@ import { createCategory, createProduct } from "@/modules/products/service";
 import { cancelOrder, createOrder, voidIssueLine, type Actor } from "@/modules/orders/service";
 import { returnEntrySchema } from "@/modules/returns/schema";
 import { recordReturn } from "@/modules/returns/service";
-import { cancelInvoice, createInvoice } from "@/modules/invoices/service";
-import { orderBalances } from "./queries";
+import { cancelInvoice } from "@/modules/invoices/service";
+import { listPayments, orderBalances, paymentTotals } from "./queries";
 import { moneySchema } from "./schema";
 import { recordPayment, recordRefund, voidPayment } from "./service";
 
@@ -29,7 +29,8 @@ const refund = (amount: string) => recordRefund(staff, moneySchema.parse({ order
 /** All 10 props back on 5 Nov: 10 × ₹8 × 5 days = ₹400, then the final invoice. */
 const settle = async () => {
   await recordReturn(admin, { orderId, date: "2026-11-05", notes: null, entries: [returnEntrySchema.parse({ issueLineId: propLine, good: 10 })] });
-  return createInvoice(staff, { orderId, discount: null, discountReason: null });
+  // The last return finalizes the charges by itself.
+  return db.invoice.findFirstOrThrow({ where: { orderId, status: "ISSUED" } });
 };
 
 beforeEach(async () => {
@@ -165,10 +166,36 @@ describe("with other modules", () => {
   });
 });
 
+describe("the Payments page", () => {
+  it("filters by search, method and tab; totals count active money only", async () => {
+    await pay("500");
+    const upi = await pay("300", { mode: "UPI", reference: "UPI-1" });
+    await settle(); // ₹400 billed, ₹800 paid
+    await refund("100");
+    await voidPayment(admin, { paymentId: upi.id, reason: "Wrong entry" });
+    const today = businessToday();
+    const list = (f: Partial<Parameters<typeof listPayments>[0]> = {}) => listPayments({ from: today, to: today, q: "", tab: "all", page: 1, ...f });
+
+    expect((await list()).total).toBe(3); // the voided entry stays listed
+    expect((await list({ mode: "UPI" })).rows.map((r) => r.id)).toEqual([upi.id]);
+    expect((await list({ tab: "refunded" })).total).toBe(1);
+    expect((await list({ tab: "received" })).total).toBe(2);
+    expect((await list({ q: "rav" })).total).toBe(3);
+    expect((await list({ q: upi.receiptNo })).total).toBe(1);
+    expect((await list({ q: "nobody" })).total).toBe(0);
+    expect((await list({ from: "2020-01-01", to: "2020-01-31" })).total).toBe(0);
+    expect((await list({ page: 9 })).page).toBe(1);
+
+    const totals = await paymentTotals(today, today);
+    expect([totals.received, totals.refunded, totals.net, totals.receipts, totals.refunds]).toEqual([50000, 10000, 40000, 1, 1]);
+    expect([totals.netByMode.CASH, totals.netByMode.UPI]).toEqual([40000, 0]);
+  });
+});
+
 describe("database backstops", () => {
   it("amount > 0, cheques carry a number, payments are never edited or deleted", async () => {
     const p = await pay("100");
-    const base = { receiptNo: "X/1", orderId, customerId, type: "ADVANCE" as const, mode: "CASH" as const, paymentDate: p.paymentDate, receivedById: staff.id };
+    const base = { receiptNo: "X/1", orderId, customerId, type: "ADVANCE" as const, mode: "CASH" as const, paymentDate: p.paymentDate, receivedById: staff.id, customerName: "Test", customerPhone: "9000000000", paidToDate: "10" };
     await expect(db.payment.create({ data: { ...base, amount: "0" } })).rejects.toThrow();
     await expect(db.payment.create({ data: { ...base, mode: "CHEQUE", amount: "10" } })).rejects.toThrow();
     await expect(db.payment.update({ where: { id: p.id }, data: { amount: "1" } })).rejects.toThrow();

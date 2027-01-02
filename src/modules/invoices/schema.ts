@@ -21,11 +21,9 @@ export const createInvoiceSchema = z.object({
   discountReason: optionalText,
 });
 
-export const cancelInvoiceSchema = z.object({
+export const discountSchema = z.object({
   invoiceId: z.coerce.number().int().positive(),
   reason: z.string().trim().min(3, "validation.reasonRequired").max(500, "validation.tooLong"),
-  /** "reissue": cancel and issue a new invoice (with the discount below) in one step; "reopen": cancel only. */
-  mode: z.enum(["reissue", "reopen"]).default("reopen"),
+  /** Empty removes an earlier discount. */
   discount: money,
-  discountReason: optionalText,
 });
