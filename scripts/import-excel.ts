@@ -7,7 +7,7 @@
  *   npx tsx scripts/import-excel.ts "<path to xlsx>" --confirm --database=<name>   # wipe and import (one transaction)
  *
  * Uses DATABASE_URL. Go-live runs once, on a newly migrated and seeded database: it refuses
- * when orders, payments or an earlier import exist. Take a backup first (deploy/backup.sh).
+ * when customers, products, orders, payments or an earlier import exist. Take a backup first (deploy/backup.sh).
  * Customer data is read from the file at run time and never stored in the repo.
  */
 import "dotenv/config";
@@ -335,6 +335,8 @@ async function main() {
     const refusals = importRefusals({
       database: dbName,
       confirmedDatabase,
+      customers: await db.customer.count(),
+      products: await db.product.count(),
       orders: await db.rentalOrder.count(),
       payments: await db.payment.count(),
       earlierImports: await db.auditLog.count({ where: { action: "DATA_IMPORT" } }),

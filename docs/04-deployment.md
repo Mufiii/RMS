@@ -24,6 +24,7 @@ Layout on the server:
 | `PLAYWRIGHT_BROWSERS_PATH` | Where Chromium is installed, the same for install and service |
 | `APP_TIMEZONE` | `Asia/Kolkata` |
 | `BACKUP_DIR`, `BACKUP_REMOTE` | Dump folder and rclone destination |
+| `BACKUP_PING_URL` | Backup failure alert, see "Backups and restore". Empty means no alert |
 | `SEED_ADMIN_USERNAME`, `SEED_ADMIN_PASSWORD` | First admin, used once |
 | `NODE_ENV` | `production` |
 | `SEED_DEV_DATA` | `false`: `true` adds a public demo login and is refused on a live server |
@@ -118,7 +119,8 @@ Allow SSH by key only and turn on `unattended-upgrades`.
 
 1. Sign in as the first admin, then create a **second admin** so a forgotten password cannot lock the shop out.
 2. Check that the Users page has no `staff` "Demo Staff" account.
-3. Import the shop's data into this new database. Copy the spreadsheet to the server, then:
+3. Import the shop's data into this new database, before anyone types in a customer or product (the
+   import refuses otherwise). Copy the spreadsheet to the server, then:
 
    ```sh
    sudo install -o rms -m 600 ~/stock.xlsx /opt/rms/import.xlsx
@@ -128,7 +130,8 @@ Allow SSH by key only and turn on `unattended-upgrades`.
    sudo rm /opt/rms/import.xlsx ~/stock.xlsx
    ```
 
-4. Run a backup (`sudo systemctl start rms-backup`) and complete the restore drill below.
+4. Set up the backup alert (see "Backups and restore"), run a backup
+   (`sudo systemctl start rms-backup`) and complete the restore drill below.
 5. Download one receipt PDF and print a receipt and a statement on the shop's printer.
 
 ## Updating
@@ -162,7 +165,13 @@ The previous release is running again. Read the log, and remove `/opt/rms/releas
 
 `rms-backup.timer` runs [backup.sh](../deploy/backup.sh) at 21:30 India time: 30 daily and 12 monthly
 dumps, copied to `BACKUP_REMOTE`. A run without an off-machine copy fails. Settings shows the last
-success and warns after 36 hours. A failure sends no alert; check with `journalctl -u rms-backup`.
+success and warns after 36 hours.
+
+**Failure alert:** create a check at a cron monitor such as healthchecks.io (period 1 day, grace 3
+hours, email notification) and put its URL in `BACKUP_PING_URL`. A good backup calls it; a failed one
+calls `<url>/fail`, and the monitor also alerts when no call arrives, for example when the server is
+off. Test it once with `sudo deploy/run.sh curl -fsS "<url>/fail"` and see that the email arrives.
+Details of a failure: `journalctl -u rms-backup`.
 
 **Restore drill** (before go-live, then every few months):
 

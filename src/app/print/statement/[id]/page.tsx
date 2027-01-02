@@ -25,6 +25,7 @@ export default async function PrintStatement({ params }: PageProps<"/print/state
   const bill = (await orderInvoices(id)).find((i) => i.status === "ISSUED");
   const total = bill ? toPaise(bill.total) : s.total;
   const discount = bill ? toPaise(bill.discountAmount) : 0;
+  const balance = total - money.received + money.refunded;
 
   return (
     <Slip
@@ -98,7 +99,8 @@ export default async function PrintStatement({ params }: PageProps<"/print/state
         <Total k="paid">{formatINR(money.received)}</Total>
         {money.refunded > 0 && <Total k="refunded">{formatINR(money.refunded)}</Total>}
       </Totals>
-      <Due k="balance">{formatINR(total - money.received + money.refunded)}</Due>
+      {/* Money held beyond the charges reads as paid in excess, as on the receipt, not as a negative balance. */}
+      <Due k={balance < 0 ? "excessPaid" : "balance"}>{formatINR(Math.abs(balance))}</Due>
       <Payments rows={payments} />
     </Slip>
   );

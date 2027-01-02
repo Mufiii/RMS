@@ -12,7 +12,7 @@ describe("demo seed guard", () => {
 
 describe("import guard", () => {
   const fresh: ImportTarget = {
-    database: "rms", confirmedDatabase: "rms", orders: 0, payments: 0, earlierImports: 0, activeDemoUsers: 0,
+    database: "rms", confirmedDatabase: "rms", customers: 0, products: 0, orders: 0, payments: 0, earlierImports: 0, activeDemoUsers: 0,
   };
 
   it("lets the first import into a new database through", () => {
@@ -22,6 +22,8 @@ describe("import guard", () => {
   it.each<[string, Partial<ImportTarget>]>([
     ["the database is not named", { confirmedDatabase: undefined }],
     ["another database is named", { confirmedDatabase: "rms_test" }],
+    ["a customer was already typed in", { customers: 1 }],
+    ["a product was already typed in", { products: 1 }],
     ["there are orders", { orders: 1 }],
     ["there are payments", { payments: 1 }],
     ["an import already ran", { earlierImports: 1 }],

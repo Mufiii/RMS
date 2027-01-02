@@ -16,6 +16,8 @@ export type ImportTarget = {
   database: string;
   /** Database the operator typed with --database=. */
   confirmedDatabase: string | undefined;
+  customers: number;
+  products: number;
   orders: number;
   payments: number;
   earlierImports: number;
@@ -30,6 +32,9 @@ export function importRefusals(t: ImportTarget): string[] {
   }
   if (t.orders > 0 || t.payments > 0) {
     out.push(`The database has ${t.orders} orders and ${t.payments} payments. The import would erase them.`);
+  }
+  if (t.customers > 0 || t.products > 0) {
+    out.push(`The database has ${t.customers} customers and ${t.products} products. The import would erase them.`);
   }
   if (t.earlierImports > 0) out.push("An import has already run on this database.");
   if (t.activeDemoUsers > 0) out.push(`The demo login "${DEMO_STAFF.username}" is active. Deactivate it first.`);

@@ -2,7 +2,17 @@
 # Database backup: a verified dump, 30 daily and 12 monthly copies, and an off-machine copy.
 # Reads DATABASE_URL, BACKUP_DIR and BACKUP_REMOTE (an rclone destination).
 # BACKUP_LOCAL_ONLY=true skips the off-machine copy (rehearsals only).
+# BACKUP_PING_URL (optional) is a healthchecks.io-style monitor: it is called after a successful
+# off-machine backup, and with /fail appended when the run fails. No data is sent.
 set -euo pipefail
+
+notify() {
+  [ -n "${BACKUP_PING_URL:-}" ] || return 0
+  curl -fsS --max-time 10 --retry 3 --output /dev/null "${BACKUP_PING_URL%/}$1" ||
+    echo "Could not reach the backup monitor." >&2
+}
+trap 'rc=$?; [ "$rc" -eq 0 ] || notify /fail' EXIT
+
 : "${DATABASE_URL:?not set}" "${BACKUP_DIR:?not set}"
 url="${DATABASE_URL%%\?*}" # pg tools reject Prisma's ?schema= suffix
 umask 077
@@ -24,6 +34,7 @@ prune "$BACKUP_DIR/monthly" 12
 if [ -n "${BACKUP_REMOTE:-}" ]; then
   # copy, not sync: losing the local folder must never empty the remote one.
   rclone copy "$BACKUP_DIR" "$BACKUP_REMOTE" --include '*.dump'
+  offsite=true
 elif [ "${BACKUP_LOCAL_ONLY:-}" != "true" ]; then
   echo "BACKUP_REMOTE is not set: $file exists only on this machine." >&2
   exit 1
@@ -31,3 +42,5 @@ fi
 
 date -u +%Y-%m-%dT%H:%M:%SZ >"$BACKUP_DIR/last-success" # shown in Settings
 echo "Backup ok: $file"
+# A local-only rehearsal must not tell the monitor that an off-machine copy exists.
+[ "${offsite:-}" != "true" ] || notify ""
