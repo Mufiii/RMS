@@ -33,8 +33,8 @@ Layout on the server:
 - EC2 `t3.small` or larger in `ap-south-1`, Ubuntu 24.04 x86_64, encrypted disk, IMDSv2 required.
 - An Elastic IP, and a DNS A record for the shop's domain pointing at it. Caddy cannot get a certificate
   until the record resolves.
-- Security group: 80 and 443 from anywhere, 22 from your own address only. (On Lightsail, open 443 in the
-  instance firewall; it is closed by default.)
+- Security group: 80 and 443 from anywhere, 22 from your own address only. Use EC2, not Lightsail: backups sign in with an
+  instance role, which Lightsail cannot have.
 - A private S3 bucket with Block Public Access and versioning, and an instance role limited to
   `s3:ListBucket`, `s3:GetObject` and `s3:PutObject` on it.
 

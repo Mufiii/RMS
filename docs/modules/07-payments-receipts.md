@@ -31,6 +31,21 @@ Status: **released in v0.7.0** (2026-11-07).
 - **With other modules:** an order with active payments can't be cancelled (void them first). Payments survive an invoice cancel and count against the reissued invoice; a discount on reissue can create an excess to refund.
 - **Balance:** `balance = (invoice total, or rent so far while open) − received + refunded`, computed by the pure engine, never stored.
 
+## Repeated submissions
+
+Payment, refund, new-order, add-items, return and stock-adjustment forms carry a `requestId` that the
+server puts in the page. It is claimed in the same transaction as the write (`src/lib/idempotency.ts`,
+table `request_keys`), so sending one form twice records one entry. The same key with different data
+is refused with "already saved".
+
+**What it does not cover:** the key belongs to one rendered page. If a response is lost and the user
+reloads, opens the order in another tab or uses another device, the new page has a new key, and typing
+the entry again records it a second time. Two staff entering the same cash payment also record two.
+**Staff rule:** after a lost connection or an error you did not expect, reload and check the order's
+payments (or items, or stock history) before entering it again. A duplicate payment is voided by an admin.
+
+Creating a product with opening stock, and creating a customer, have no request key.
+
 ## Permissions
 
 `payment.create`, `refund.create` and `receipt.print` for admin and staff; `record.void` for admin only. Print pages and PDFs check the same permissions as the document they show.
